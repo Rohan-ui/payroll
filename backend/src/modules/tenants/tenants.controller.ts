@@ -20,6 +20,8 @@ import { AuthenticatedTenantUser } from '@/common/interfaces/authenticated-user.
 import { OrganizationSettingsService } from './organization-settings.service';
 import { TenantRolesService } from './tenant-roles.service';
 import { EmploymentTypesService } from './employment-types.service';
+import { OrgStructureService, type OrgUnitKind } from './org-structure.service';
+import { CreateOrgUnitDto, UpdateOrgUnitDto } from './dto/org-structure.dto';
 import { WhatsAppMessagingService } from '@/modules/crm/whatsapp/whatsapp-messaging.service';
 import {
   SaveSmtpSettingsDto,
@@ -47,6 +49,7 @@ export class TenantsController {
     private readonly settingsService: OrganizationSettingsService,
     private readonly rolesService: TenantRolesService,
     private readonly employmentTypesService: EmploymentTypesService,
+    private readonly orgStructure: OrgStructureService,
     private readonly whatsAppMessagingService: WhatsAppMessagingService,
   ) {}
 
@@ -250,6 +253,50 @@ export class TenantsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.employmentTypesService.delete(tenantId, id, actor);
+  }
+
+  // ── Departments and designations ─────────────────────────────
+  // `kind` is pinned to two literal routes, never taken from the URL as free text.
+
+  @Get('departments')
+  @RequirePermissions('organization.view')
+  async listDepartments(@CurrentTenant() tenantId: string) {
+    return { success: true, data: await this.orgStructure.list(tenantId, 'department') };
+  }
+
+  @Get('designations')
+  @RequirePermissions('organization.view')
+  async listDesignations(@CurrentTenant() tenantId: string) {
+    return { success: true, data: await this.orgStructure.list(tenantId, 'designation') };
+  }
+
+  @Post('departments')
+  @RequirePermissions('organization.update')
+  async createDepartment(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Body() body: CreateOrgUnitDto) {
+    return this.createOrgUnit(tenantId, 'department', body, actor);
+  }
+
+  @Post('designations')
+  @RequirePermissions('organization.update')
+  async createDesignation(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Body() body: CreateOrgUnitDto) {
+    return this.createOrgUnit(tenantId, 'designation', body, actor);
+  }
+
+  @Patch('departments/:id')
+  @RequirePermissions('organization.update')
+  async updateDepartment(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateOrgUnitDto) {
+    return { success: true, data: await this.orgStructure.update(tenantId, 'department', id, body, actor) };
+  }
+
+  @Patch('designations/:id')
+  @RequirePermissions('organization.update')
+  async updateDesignation(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateOrgUnitDto) {
+    return { success: true, data: await this.orgStructure.update(tenantId, 'designation', id, body, actor) };
+  }
+
+  private async createOrgUnit(tenantId: string, kind: OrgUnitKind, body: CreateOrgUnitDto, actor: AuthenticatedTenantUser) {
+    const data = await this.orgStructure.create(tenantId, kind, body, actor);
+    return { success: true, data, message: `"${data.name}" added` };
   }
 
   // ── Outbound dispatch ────────────────────────────────────────

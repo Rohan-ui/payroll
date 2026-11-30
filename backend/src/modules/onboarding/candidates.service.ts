@@ -364,14 +364,14 @@ export class CandidatesService {
 
   /** Choices for the candidate and interview forms, all from this workspace. */
   async meta(tenantId: string) {
-    const [departments, designations, employmentTypes, members] = await Promise.all([
+    const [departments, designations, employmentTypes, members, employeesWithoutLogin] = await Promise.all([
       this.prisma.rndtechnosoft_departments.findMany({
-        where: { tenant_id: tenantId, archived_at: null },
+        where: { tenant_id: tenantId, department_status: 'ACTIVE', archived_at: null },
         orderBy: { department_name: 'asc' },
         select: { id: true, department_name: true },
       }),
       this.prisma.rndtechnosoft_designations.findMany({
-        where: { tenant_id: tenantId, archived_at: null },
+        where: { tenant_id: tenantId, designation_status: 'ACTIVE', archived_at: null },
         orderBy: { designation_name: 'asc' },
         select: { id: true, designation_name: true },
       }),
@@ -384,6 +384,13 @@ export class CandidatesService {
         where: { tenant_id: tenantId, membership_status: 'ACTIVE', archived_at: null },
         select: { id: true, rndtechnosoft_users: { select: { display_name: true, email: true } } },
       }),
+      // Shown in the recruiter list so HR sees everyone, but a recruiter needs a login first.
+      this.prisma.rndtechnosoft_employees.findMany({
+        where: { tenant_id: tenantId, employee_status: 'ACTIVE', archived_at: null, user_id: null },
+        orderBy: [{ first_name: 'asc' }, { last_name: 'asc' }],
+        take: 500,
+        select: { id: true, employee_code: true, first_name: true, last_name: true },
+      }),
     ]);
     return {
       departments: departments.map((d) => ({ id: d.id, name: d.department_name })),
@@ -392,6 +399,7 @@ export class CandidatesService {
       members: members
         .map((m) => ({ id: m.id, name: m.rndtechnosoft_users.display_name || m.rndtechnosoft_users.email, email: m.rndtechnosoft_users.email }))
         .sort((a, b) => a.name.localeCompare(b.name)),
+      employeesWithoutLogin: employeesWithoutLogin.map((e) => ({ id: e.id, code: e.employee_code, name: [e.first_name, e.last_name].filter(Boolean).join(' ') })),
     };
   }
 

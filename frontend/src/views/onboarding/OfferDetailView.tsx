@@ -27,7 +27,7 @@ import {
   type OfferStatus,
   type OnboardingMeta,
 } from '../../api/onboarding.api';
-import { fieldClass, formatAmount, formatDate, formatDateTime, labelClass } from './onboarding-format';
+import { fieldClass, selectClass, formatAmount, formatDate, formatDateTime, labelClass } from './onboarding-format';
 import { describeEmails } from './InterviewDialogs';
 
 interface Props {
@@ -625,7 +625,7 @@ const SubmitDialog: React.FC<{ offer: OfferDetail; meta: OnboardingMeta | null; 
         Add an approver
       </label>
       <div className="flex gap-2">
-        <select id={`${ids}-add`} value={adding} onChange={(e) => setAdding(e.target.value)} className={fieldClass}>
+        <select id={`${ids}-add`} value={adding} onChange={(e) => setAdding(e.target.value)} className={selectClass}>
           <option value="">Choose a team member</option>
           {meta?.members.filter((m) => !chain.includes(m.id)).map((m) => (
             <option key={m.id} value={m.id}>
@@ -874,7 +874,7 @@ const ChangeStatusDialog: React.FC<{
             id={`${ids}-status-select`}
             value={newStatus}
             onChange={(e) => setNewStatus(e.target.value)}
-            className={fieldClass}
+            className={selectClass}
           >
             <option value="">Select target status</option>
             {options.map((s) => (

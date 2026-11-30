@@ -2,6 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { Avatar } from '../../components/ui/Avatar';
+import { SearchSelect } from '../../components/ui/SearchSelect';
 import { cn } from '../../utils/cn';
 import {
   CANDIDATE_STATUSES,
@@ -103,25 +104,22 @@ export const CandidatesList: React.FC<Props> = ({ filters, onFiltersChange, meta
           </div>
           <div className="lg:col-span-2">
             <label htmlFor={`${ids}-status`} className={labelClass}>Stage</label>
-            <select id={`${ids}-status`} value={filters.status ?? ''} onChange={(e) => set({ status: e.target.value as CandidateStatus | '' })} className={cn(fieldClass, 'h-10')}>
-              <option value="">All stages</option>
-              {CANDIDATE_STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
-            </select>
+            <SearchSelect id={`${ids}-status`} value={filters.status ?? ''} onChange={(v) => set({ status: v as CandidateStatus | '' })} className={cn(fieldClass, 'h-10')}
+              placeholder="All stages" searchPlaceholder="Search stages" options={CANDIDATE_STATUSES.map((status) => ({ value: status, label: STATUS_LABELS[status] }))} />
           </div>
           <div className="lg:col-span-2">
             <label htmlFor={`${ids}-department`} className={labelClass}>Department</label>
-            <select id={`${ids}-department`} value={filters.departmentId ?? ''} onChange={(e) => set({ departmentId: e.target.value || undefined })} className={cn(fieldClass, 'h-10')}>
-              <option value="">All departments</option>
-              {meta?.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            <SearchSelect id={`${ids}-department`} value={filters.departmentId ?? ''} onChange={(v) => set({ departmentId: v || undefined })} className={cn(fieldClass, 'h-10')}
+              placeholder="All departments" searchPlaceholder="Search departments" options={(meta?.departments ?? []).map((d) => ({ value: d.id, label: d.name }))} />
           </div>
           <div className="lg:col-span-2">
             <label htmlFor={`${ids}-recruiter`} className={labelClass}>Recruiter</label>
-            <select id={`${ids}-recruiter`} value={filters.recruiterMemberId ?? ''} onChange={(e) => set({ recruiterMemberId: e.target.value || undefined })} className={cn(fieldClass, 'h-10')}>
-              <option value="">Anyone</option>
-              {meta?.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              {filters.recruiterMemberId && !recruiterName && <option value={filters.recruiterMemberId}>Selected recruiter</option>}
-            </select>
+            <SearchSelect id={`${ids}-recruiter`} value={filters.recruiterMemberId ?? ''} onChange={(v) => set({ recruiterMemberId: v || undefined })} className={cn(fieldClass, 'h-10')}
+              placeholder="Anyone" searchPlaceholder="Search people"
+              options={[
+                ...(meta?.members ?? []).map((m) => ({ value: m.id, label: m.name, hint: m.email })),
+                ...(filters.recruiterMemberId && !recruiterName ? [{ value: filters.recruiterMemberId, label: 'Selected recruiter' }] : []),
+              ]} />
           </div>
           <fieldset className="lg:col-span-2">
             <legend className={labelClass}>Showing</legend>

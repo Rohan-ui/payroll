@@ -20,6 +20,9 @@ const documentsToken = linkToken('/documents');
 const unsubscribeToken = linkToken('/unsubscribe');
 const candidateFormToken = linkToken('/candidate-form');
 
+// The signed-in app scrolls inside its own layout (body is overflow: hidden); these pages scroll the page itself.
+if ([offerToken, documentsToken, unsubscribeToken, candidateFormToken].some((t) => t !== null)) document.body.classList.add('public-page');
+
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
     {offerToken !== null ? <PublicOfferView token={offerToken} /> : documentsToken !== null ? <PublicDocumentsView token={documentsToken} /> : unsubscribeToken !== null ? <PublicUnsubscribeView token={unsubscribeToken} /> : candidateFormToken !== null ? <PublicCandidateFormView token={candidateFormToken} /> : <App />}

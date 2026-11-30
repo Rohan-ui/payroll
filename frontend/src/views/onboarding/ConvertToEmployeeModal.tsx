@@ -25,7 +25,7 @@ import {
 } from '../../api/onboarding.api';
 import { employeesApi, type CosecLookupResult } from '../../api/employees.api';
 import { toast } from '../../lib/toast';
-import { fieldClass, labelClass } from './onboarding-format';
+import { fieldClass, selectClass, labelClass } from './onboarding-format';
 
 interface Props {
   candidateId: string;
@@ -527,7 +527,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-gender`}
                       value={form.genderCode}
                       onChange={(e) => updateField('genderCode', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="">Select gender</option>
                       <option value="MALE">Male</option>
@@ -580,7 +580,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-dept`}
                       value={form.departmentId}
                       onChange={(e) => updateField('departmentId', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="">Select department</option>
                       {masters?.departments.map((d) => (
@@ -598,7 +598,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-desig`}
                       value={form.designationId}
                       onChange={(e) => updateField('designationId', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="">Select designation</option>
                       {masters?.designations.map((d) => (
@@ -619,7 +619,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-emp-type`}
                       value={form.employmentTypeId}
                       onChange={(e) => updateField('employmentTypeId', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="">Select employment type</option>
                       {masters?.employmentTypes.map((t) => (
@@ -637,7 +637,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-branch`}
                       value={form.branchId}
                       onChange={(e) => updateField('branchId', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="">Select branch</option>
                       {masters?.branches.map((b) => (
@@ -655,7 +655,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-status`}
                       value={form.employmentStatus}
                       onChange={(e) => updateField('employmentStatus', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="PROBATION">Probation</option>
                       <option value="CONFIRMED">Confirmed / Permanent</option>
@@ -674,7 +674,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-manager`}
                       value={form.reportingManagerEmployeeId}
                       onChange={(e) => updateField('reportingManagerEmployeeId', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="">No manager (direct reporting)</option>
                       {masters?.managers.map((m) => (
@@ -703,7 +703,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
                       id={`${ids}-struct`}
                       value={form.salaryStructureId}
                       onChange={(e) => updateField('salaryStructureId', e.target.value)}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       <option value="">No structure assigned yet</option>
                       {masters?.salaryStructures.map((s) => (

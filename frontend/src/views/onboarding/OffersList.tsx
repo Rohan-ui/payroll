@@ -2,6 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { FileText, RotateCcw, Search, Eye } from 'lucide-react';
 import { Badge } from '../../components/ui/Badge';
 import { PdfViewer } from '../../components/ui/PdfViewer';
+import { SearchSelect } from '../../components/ui/SearchSelect';
 import {
   onboardingApi,
   OFFER_STATUS_LABELS,
@@ -178,22 +179,18 @@ export const OffersList: React.FC<Props> = ({
             <label htmlFor={`${ids}-dept`} className={labelClass}>
               Department
             </label>
-            <select
+            <SearchSelect
               id={`${ids}-dept`}
               value={departmentId}
-              onChange={(e) => {
-                setDepartmentId(e.target.value);
+              onChange={(v) => {
+                setDepartmentId(v);
                 setPage(1);
               }}
               className={fieldClass}
-            >
-              <option value="">All departments</option>
-              {meta.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              placeholder="All departments"
+              searchPlaceholder="Search departments"
+              options={meta.departments.map((d) => ({ value: d.id, label: d.name }))}
+            />
           </div>
         )}
 
@@ -202,22 +199,18 @@ export const OffersList: React.FC<Props> = ({
             <label htmlFor={`${ids}-desig`} className={labelClass}>
               Designation
             </label>
-            <select
+            <SearchSelect
               id={`${ids}-desig`}
               value={designationId}
-              onChange={(e) => {
-                setDesignationId(e.target.value);
+              onChange={(v) => {
+                setDesignationId(v);
                 setPage(1);
               }}
               className={fieldClass}
-            >
-              <option value="">All designations</option>
-              {meta.designations.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              placeholder="All designations"
+              searchPlaceholder="Search designations"
+              options={meta.designations.map((d) => ({ value: d.id, label: d.name }))}
+            />
           </div>
         )}
 

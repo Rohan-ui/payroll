@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseOption } from '../../test-support/search-select';
 
 /**
  * HRMS → Onboarding through the real screens (API stubbed): the dashboard
@@ -117,7 +118,7 @@ describe('Onboarding', () => {
     setValue(byLabel('Position'), 'Designer');
     // Only the minimal details are asked for; the candidate fills in the rest through their form.
     expect(byLabel('Expected salary')).toBeFalsy();
-    setValue(byLabel('Department'), 'd1');
+    await chooseOption(byLabel('Department'), 'Engineering');
     await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
     await settle();
     const post = calls.find((c) => c.method === 'POST');
@@ -131,7 +132,7 @@ describe('Onboarding', () => {
     await render();
     act(() => button('Candidates')?.click());
     await settle();
-    setValue(byLabel('Recruiter'), 'm1');
+    await chooseOption(byLabel('Recruiter'), 'Ravi Interviewer');
     await settle();
     const listCalls = () => calls.filter((c) => c.url.startsWith('/api/v1/onboarding/candidates?'));
     expect(listCalls().at(-1)?.url).toContain('recruiterMemberId=m1');

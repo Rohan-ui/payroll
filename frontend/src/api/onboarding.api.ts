@@ -428,6 +428,8 @@ export interface OnboardingMeta {
   designations: { id: string; name: string }[];
   employmentTypes: { id: string; name: string }[];
   members: { id: string; name: string; email: string }[];
+  /** Active employees with no login: listed as recruiters, but they need a login before they can be one. */
+  employeesWithoutLogin?: { id: string; code: string; name: string }[];
 }
 
 export interface EmailOutcome {

@@ -4,6 +4,20 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Native select with a consistent chevron, so dropdowns match text fields. */
+@layer components {
+  .field-select {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2394a3b8' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+    background-size: 1rem;
+    cursor: pointer;
+  }
+  .field-select:disabled { cursor: not-allowed; }
+}
+
 /* ── Base resets ────────────────────────────────────────────── */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -32,7 +46,8 @@ body {
 
 /* The tenant app scrolls inside its own layout; the platform portal scrolls
    the page itself, so wheel, keyboard, scrollbar and zoom all behave normally. */
-body.platform-portal {
+body.platform-portal,
+body.public-page {
   height: auto;
   min-height: 100%;
   overflow-y: auto;

@@ -69,7 +69,7 @@ const parseUrlState = (): { view: AppView; crmTab: CrmTab } => {
     }
 
     // 3. If tabParam is an organization tab
-    if (['organization', 'users', 'roles', 'modules', 'documents', 'employment-types', 'integrations', 'industries'].includes(tabParam)) {
+    if (['organization', 'users', 'roles', 'modules', 'documents', 'employment-types', 'org-structure', 'integrations', 'industries'].includes(tabParam)) {
       return { view: 'organization', crmTab };
     }
 
