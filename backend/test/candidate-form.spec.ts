@@ -36,11 +36,11 @@ const FORM = {
   phone: '+91 98000 11111',
   currentAddress: { addressLine1: '12 MG Road', city: 'Pune', postalCode: '411001', countryCode: 'IN' },
   education: [
-    { qualification: 'B.Com', institution: 'Symbiosis College', university: 'Pune University', passingYear: 2017, score: '72%' },
-    { qualification: 'M.Com', institution: 'Symbiosis College', passingYear: 2019, score: '8.1 CGPA' },
+    { qualification: 'B.Com', institution: 'Symbiosis College', university: 'Pune University', passingYear: 2017, score: '72%', level: 'GRADUATION', studyMode: 'REGULAR', passingMonth: 5, attempts: 1 },
+    { qualification: 'M.Com', institution: 'Symbiosis College', passingYear: 2019, score: '8.1 CGPA', level: 'POST_GRADUATION', studyMode: 'PART_TIME' },
   ],
   experience: [
-    { companyName: 'Acme Books', designation: 'Junior Accountant', startDate: '2019-07-01', endDate: '2022-06-30', lastSalary: '420000.50' },
+    { companyName: 'Acme Books', designation: 'Junior Accountant', startDate: '2019-07-01', endDate: '2022-06-30', lastSalary: '420000.50', leavingReason: 'Better role' },
     { companyName: 'Ledger & Co', designation: 'Accountant', startDate: '2022-07-01', isCurrent: true, lastSalary: '600000' },
   ],
   totalExperienceYears: '5.5',
@@ -50,6 +50,26 @@ const FORM = {
   emergencyContactName: 'Meera Mehta',
   emergencyContactRelationship: 'Spouse',
   emergencyContactPhone: '+91 98000 22222',
+  // The walk-in interview form.
+  maritalStatus: 'MARRIED',
+  nativePlace: 'Nashik',
+  currentLocation: 'Pune',
+  whatsappPhone: '+91 98000 11111',
+  hasMajorIllness: false,
+  isSmoker: false,
+  isAlcoholConsumer: false,
+  isDifferentlyAbled: false,
+  hasPoliceRecord: false,
+  languages: [{ name: 'English', canSpeak: true, canRead: true, canWrite: true }, { name: 'Hindi', canSpeak: true }],
+  hasAcademicGap: false,
+  backlogCount: 0,
+  reportsToDesignation: 'Finance Manager',
+  reportsToName: 'K. Rao',
+  directReportsCount: 2,
+  currentFixedSalary: '540000',
+  currentVariablePay: '60000.50',
+  currentTotalSalary: '600000.50',
+  careerGapDetails: 'None',
   references: [{ name: 'R. Iyer', relationship: 'Former manager', companyName: 'Acme Books', email: 'r.iyer@acme.test' }],
   confirmed: true,
 };
@@ -159,6 +179,7 @@ describe('Candidate information form and eligibility', () => {
       await prisma.rndtechnosoft_document_types.deleteMany({ where: scope });
       await prisma.rndtechnosoft_candidate_addresses.deleteMany({ where: scope });
       await prisma.rndtechnosoft_candidate_education.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_candidate_languages.deleteMany({ where: scope });
       await prisma.rndtechnosoft_candidate_experience.deleteMany({ where: scope });
       await prisma.rndtechnosoft_candidate_references.deleteMany({ where: scope });
       await prisma.rndtechnosoft_interview_panelists.deleteMany({ where: scope });
@@ -237,6 +258,14 @@ describe('Candidate information form and eligibility', () => {
     expect((await publicSubmit(token, { ...FORM, references: [{ name: 'Nobody' }] })).body.message).toMatch(/phone number or email for Nobody/);
     expect((await publicSubmit(token, { ...FORM, experience: [{ ...FORM.experience[0], endDate: '2018-01-01' }] })).body.message).toMatch(/end date at Acme Books/);
     expect((await publicSubmit(token, { ...FORM, salaryOffered: '1' })).status).toBe(400);
+    // The walk-in form's answers are checked as strictly as the rest.
+    expect((await publicSubmit(token, { ...FORM, maritalStatus: 'COMPLICATED' })).status).toBe(400);
+    expect((await publicSubmit(token, { ...FORM, currentFixedSalary: '-5' })).status).toBe(400);
+    expect((await publicSubmit(token, { ...FORM, currentTotalSalary: '5,40,000' })).status).toBe(400);
+    expect((await publicSubmit(token, { ...FORM, education: [{ ...FORM.education[0], passingMonth: 13 }] })).status).toBe(400);
+    expect((await publicSubmit(token, { ...FORM, education: [{ ...FORM.education[0], attempts: 0 }] })).status).toBe(400);
+    expect((await publicSubmit(token, { ...FORM, languages: [{ name: 'English' }, { name: ' english ' }] })).body.message).toMatch(/Each language can be listed once/);
+    expect((await publicSubmit(token, { ...FORM, education: [FORM.education[0], { ...FORM.education[1], level: 'GRADUATION' }] })).body.message).toMatch(/Each class/);
 
     const [first, second] = await Promise.all([publicSubmit(token, FORM), publicSubmit(token, FORM)]);
     expect([first.status, second.status].sort()).toEqual([200, 409].sort((x, y) => x - y));
@@ -260,6 +289,13 @@ describe('Candidate information form and eligibility', () => {
       references: [{ name: 'R. Iyer', email: 'r.iyer@acme.test' }],
       eligibility: null,
     });
+    expect(review.body.data.personal).toMatchObject({
+      maritalStatus: 'MARRIED', nativePlace: 'Nashik', currentLocation: 'Pune', isSmoker: false, hasPoliceRecord: false, hasAcademicGap: false, backlogCount: 0,
+      reportsToName: 'K. Rao', directReportsCount: 2, currentFixedSalary: '540000', currentVariablePay: '60000.5', currentTotalSalary: '600000.5',
+    });
+    expect(review.body.data.languages).toEqual([{ name: 'English', canSpeak: true, canRead: true, canWrite: true }, { name: 'Hindi', canSpeak: true, canRead: false, canWrite: false }]);
+    expect(review.body.data.education[0]).toMatchObject({ level: 'GRADUATION', studyMode: 'REGULAR', passingMonth: 5, attempts: 1 });
+    expect(review.body.data.experience[0]).toMatchObject({ leavingReason: 'Better role' });
     expect((await call('get', `/onboarding/candidates/${ids.main}/form`, b.token)).status).toBe(404);
   });
 

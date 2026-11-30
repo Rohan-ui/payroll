@@ -506,10 +506,18 @@ export class OnboardingController {
 
   // ── Candidate Letter & Onboarding Generated Documents ────────
 
+  @Post('templates/standard')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('onboarding.documents.manage')
+  async installStandardTemplates(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser) {
+    const data = await this.letterDocs.installStandardTemplates(tenantId, actor);
+    return { success: true, data, message: data.created.length ? `Added ${data.created.map((c) => c.name).join(', ')}` : 'The standard letters are already set up.' };
+  }
+
   @Get('candidates/:id/letter-placeholders')
   @RequirePermissions('onboarding.view')
-  async candidateLetterPlaceholders(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return { success: true, data: await this.letterDocs.getCandidatePlaceholders(tenantId, id) };
+  async candidateLetterPlaceholders(@CurrentTenant() tenantId: string, @Param('id') id: string, @Query('templateId') templateId?: string) {
+    return { success: true, data: await this.letterDocs.getCandidatePlaceholders(tenantId, id, templateId || undefined) };
   }
 
   @Post('candidates/:id/letter-documents/generate')

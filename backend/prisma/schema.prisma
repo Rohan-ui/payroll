@@ -2667,6 +2667,24 @@ model rndtechnosoft_candidates {
   emergency_contact_name                  String?   @db.VarChar(160)
   emergency_contact_relationship          String?   @db.VarChar(64)
   emergency_contact_phone                 String?   @db.VarChar(32)
+  marital_status                          String?   @db.VarChar(16)
+  native_place                            String?   @db.VarChar(120)
+  current_location                        String?   @db.VarChar(120)
+  whatsapp_phone                          String?   @db.VarChar(32)
+  has_major_illness                       Boolean?
+  is_smoker                               Boolean?
+  is_alcohol_consumer                     Boolean?
+  is_differently_abled                    Boolean?
+  has_police_record                       Boolean?
+  has_academic_gap                        Boolean?
+  backlog_count                           Int?      @db.SmallInt
+  reports_to_designation                  String?   @db.VarChar(120)
+  reports_to_name                         String?   @db.VarChar(160)
+  direct_reports_count                    Int?      @db.SmallInt
+  current_fixed_salary                    Decimal?  @db.Decimal(14, 2)
+  current_variable_pay                    Decimal?  @db.Decimal(14, 2)
+  current_total_salary                    Decimal?  @db.Decimal(14, 2)
+  career_gap_details                      String?   @db.VarChar(1000)
   /// ELIGIBLE or NOT_ELIGIBLE (CHECK); a NOT_ELIGIBLE decision always has a reason.
   eligibility_decision                    String?   @db.VarChar(16)
   eligibility_decided_at                  DateTime? @db.Timestamptz(6)
@@ -2678,6 +2696,7 @@ model rndtechnosoft_candidates {
   rndtechnosoft_candidate_education       rndtechnosoft_candidate_education[]
   rndtechnosoft_candidate_experience      rndtechnosoft_candidate_experience[]
   rndtechnosoft_candidate_references      rndtechnosoft_candidate_references[]
+  rndtechnosoft_candidate_languages       rndtechnosoft_candidate_languages[]
   created_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
   updated_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
 
@@ -5141,6 +5160,10 @@ model rndtechnosoft_candidate_education {
   university    String?  @db.VarChar(200)
   passing_year  Int?
   score         String?  @db.VarChar(32)
+  education_level String? @db.VarChar(24)
+  study_mode    String?  @db.VarChar(16)
+  passing_month Int?     @db.SmallInt
+  attempt_count Int?     @db.SmallInt
   sort_order    Int      @default(0)
   created_at    DateTime @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
 
@@ -5161,6 +5184,7 @@ model rndtechnosoft_candidate_experience {
   is_current       Boolean   @default(false)
   last_salary      Decimal?  @db.Decimal(14, 2)
   responsibilities String?   @db.VarChar(2000)
+  leaving_reason   String?   @db.VarChar(500)
   sort_order       Int       @default(0)
   created_at       DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
 
@@ -5168,6 +5192,25 @@ model rndtechnosoft_candidate_experience {
 
   @@unique([tenant_id, id], map: "uq_candidate_experience_tenant_id")
   @@index([tenant_id, candidate_id], map: "ix_candidate_experience_candidate")
+}
+
+/// Languages a candidate speaks, reads and writes, from their information form.
+model rndtechnosoft_candidate_languages {
+  id            String   @id @db.Uuid
+  tenant_id     String   @db.Uuid
+  candidate_id  String   @db.Uuid
+  language_name String   @db.VarChar(60)
+  can_speak     Boolean  @default(false)
+  can_read      Boolean  @default(false)
+  can_write     Boolean  @default(false)
+  sort_order    Int      @default(0)
+  created_at    DateTime @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+
+  rndtechnosoft_candidates rndtechnosoft_candidates @relation(fields: [tenant_id, candidate_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_candidate_languages_candidate")
+
+  @@unique([tenant_id, id], map: "uq_candidate_languages_tenant_id")
+  @@unique([tenant_id, candidate_id, language_name], map: "uq_candidate_languages_name")
+  @@index([tenant_id, candidate_id], map: "ix_candidate_languages_candidate")
 }
 
 model rndtechnosoft_candidate_references {

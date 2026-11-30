@@ -3,7 +3,8 @@ import { Video, Phone, MapPin, Users } from 'lucide-react';
 import { cn } from '../../../utils/cn';
 import type { InterviewListItem } from '../../../api/onboarding.api';
 import { INTERVIEW_TYPE_LABELS } from '../onboarding-format';
-import { feedbackCount, STAGE_BY_ID, stageOf, timeLabel } from './interview-utils';
+import { feedbackCount, feedbackEntries, STAGE_BY_ID, stageOf, timeLabel } from './interview-utils';
+import { summarise } from './InterviewFeedback';
 
 export const TYPE_ICON = { ONLINE: Video, PHONE: Phone, IN_PERSON: MapPin } as const;
 
@@ -13,7 +14,7 @@ export const InterviewCard: React.FC<{ row: InterviewListItem; now: number; onOp
 }) => {
   const stage = STAGE_BY_ID[stageOf(row, now)];
   const Icon = TYPE_ICON[row.interviewType];
-  const fb = feedbackCount(row);
+  const fb = { ...feedbackCount(row), average: summarise(feedbackEntries(row)).average };
   const isCancelled = row.status === 'CANCELLED';
   const when = showDate
     ? `${new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(row.startsAt))} · ${timeLabel(row.startsAt)}`
@@ -41,7 +42,7 @@ export const InterviewCard: React.FC<{ row: InterviewListItem; now: number; onOp
         <span>Round {row.roundNumber}</span>
         {fb.total > 0 && (
           <span className={cn('inline-flex items-center gap-1', fb.done === fb.total ? 'text-emerald-700 dark:text-emerald-300' : '')}>
-            <Users className="w-3 h-3" aria-hidden="true" />{fb.done}/{fb.total} feedback
+            <Users className="w-3 h-3" aria-hidden="true" />{fb.done}/{fb.total} feedback{fb.average !== null && <span className="tabular-nums"> · ★ {fb.average.toFixed(1)}<span className="sr-only"> average rating</span></span>}
           </span>
         )}
         {row.isMine && <span className="font-medium text-teal-700 dark:text-teal-300">You</span>}

@@ -61,3 +61,7 @@ export function periodLabel(anchor: Date, unit: CalendarUnit): string {
 
 export const timeLabel = (iso: string) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 export const feedbackCount = (row: Pick<InterviewListItem, 'panel'>) => ({ done: row.panel.filter((p) => p.feedbackSubmitted).length, total: row.panel.length });
+
+/** A list row's panel as feedback entries, for the feedback summary and list. */
+export const feedbackEntries = (row: Pick<InterviewListItem, 'panel'>) =>
+  row.panel.map((p) => ({ memberId: p.memberId, name: p.name, rating: p.rating ?? null, recommendation: p.recommendation ?? null, notes: p.notes ?? null, submittedAt: p.submittedAt ?? null }));

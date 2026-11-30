@@ -141,7 +141,7 @@ export class CandidateFormService {
       linkExpiresAt: candidate.form_link_expires_at,
       message: candidate.form_request_message,
       // Earlier answers, so a reopened form starts filled in. Nothing internal (remarks, decisions, salary offered) is included.
-      details: { ...details.personal, currentAddress: details.addresses.CURRENT, permanentAddress: details.addresses.PERMANENT, education: details.education, experience: details.experience, references: details.references },
+      details: { ...details.personal, currentAddress: details.addresses.CURRENT, permanentAddress: details.addresses.PERMANENT, education: details.education, experience: details.experience, references: details.references, languages: details.languages },
       documents: await this.candidateDocuments(candidate.tenant_id, candidate.id),
     };
   }
@@ -162,6 +162,11 @@ export class CandidateFormService {
     for (const ref of input.references) {
       if (!ref.phone && !ref.email) throw new BadRequestException(`Give a phone number or email for ${ref.name}.`);
     }
+    const languageNames = (input.languages ?? []).map((l) => l.name.trim().toLowerCase());
+    if (new Set(languageNames).size !== languageNames.length) throw new BadRequestException('Each language can be listed once.');
+    const levels = input.education.map((e) => e.level).filter((l) => l && l !== 'OTHER');
+    if (new Set(levels).size !== levels.length) throw new BadRequestException('Each class (10th, 12th, graduation...) can be listed once; use "Any other" for more.');
+    const money = (v?: string) => (v ? new Prisma.Decimal(v) : null);
 
     await this.prisma.$transaction(async (tx) => {
       const candidate = await this.candidates.lockCandidate(tx, tenantId, id);
@@ -186,6 +191,24 @@ export class CandidateFormService {
           emergency_contact_relationship: text(input.emergencyContactRelationship),
           emergency_contact_phone: input.emergencyContactPhone.trim(),
           additional_information: text(input.additionalInformation),
+          marital_status: input.maritalStatus ?? null,
+          native_place: text(input.nativePlace),
+          current_location: text(input.currentLocation),
+          whatsapp_phone: text(input.whatsappPhone),
+          has_major_illness: input.hasMajorIllness ?? null,
+          is_smoker: input.isSmoker ?? null,
+          is_alcohol_consumer: input.isAlcoholConsumer ?? null,
+          is_differently_abled: input.isDifferentlyAbled ?? null,
+          has_police_record: input.hasPoliceRecord ?? null,
+          has_academic_gap: input.hasAcademicGap ?? null,
+          backlog_count: input.backlogCount ?? null,
+          reports_to_designation: text(input.reportsToDesignation),
+          reports_to_name: text(input.reportsToName),
+          direct_reports_count: input.directReportsCount ?? null,
+          current_fixed_salary: money(input.currentFixedSalary),
+          current_variable_pay: money(input.currentVariablePay),
+          current_total_salary: money(input.currentTotalSalary),
+          career_gap_details: text(input.careerGapDetails),
           form_token_hash: null,
           form_submitted_at: new Date(),
           updated_at: new Date(),
@@ -196,6 +219,7 @@ export class CandidateFormService {
       await tx.rndtechnosoft_candidate_education.deleteMany({ where: scope });
       await tx.rndtechnosoft_candidate_experience.deleteMany({ where: scope });
       await tx.rndtechnosoft_candidate_references.deleteMany({ where: scope });
+      await tx.rndtechnosoft_candidate_languages.deleteMany({ where: scope });
       const addresses: [string, FormAddressDto | undefined][] = [['CURRENT', input.currentAddress], ['PERMANENT', input.permanentAddress]];
       await tx.rndtechnosoft_candidate_addresses.createMany({
         data: addresses.filter((entry): entry is [string, FormAddressDto] => Boolean(entry[1])).map(([type, a]) => ({
@@ -207,6 +231,7 @@ export class CandidateFormService {
         data: input.education.map((e, i) => ({
           id: randomUUID(), ...scope, qualification: e.qualification.trim(), institution: e.institution.trim(), university: text(e.university),
           passing_year: e.passingYear ?? null, score: text(e.score), sort_order: i,
+          education_level: e.level ?? null, study_mode: e.studyMode ?? null, passing_month: e.passingMonth ?? null, attempt_count: e.attempts ?? null,
         })),
       });
       await tx.rndtechnosoft_candidate_experience.createMany({
@@ -214,12 +239,18 @@ export class CandidateFormService {
           id: randomUUID(), ...scope, company_name: x.companyName.trim(), designation: x.designation.trim(), start_date: date(x.startDate),
           end_date: x.isCurrent ? null : date(x.endDate), is_current: x.isCurrent ?? false,
           last_salary: x.lastSalary ? new Prisma.Decimal(x.lastSalary) : null, responsibilities: text(x.responsibilities), sort_order: i,
+          leaving_reason: text(x.leavingReason),
         })),
       });
       await tx.rndtechnosoft_candidate_references.createMany({
         data: input.references.map((r) => ({
           id: randomUUID(), ...scope, reference_name: r.name.trim(), relationship: text(r.relationship), company_name: text(r.companyName),
           phone: text(r.phone), email: r.email?.trim().toLowerCase() || null,
+        })),
+      });
+      await tx.rndtechnosoft_candidate_languages.createMany({
+        data: (input.languages ?? []).map((l, i) => ({
+          id: randomUUID(), ...scope, language_name: l.name.trim(), can_speak: l.canSpeak ?? false, can_read: l.canRead ?? false, can_write: l.canWrite ?? false, sort_order: i,
         })),
       });
       await this.candidates.setStatus(tx, tenantId, id, 'FORM_SENT', 'FORM_SUBMITTED', {
@@ -380,12 +411,13 @@ export class CandidateFormService {
 
   private async details(tenantId: string, id: string) {
     const scope = { tenant_id: tenantId, candidate_id: id };
-    const [candidate, addresses, education, experience, references] = await Promise.all([
+    const [candidate, addresses, education, experience, references, languages] = await Promise.all([
       this.prisma.rndtechnosoft_candidates.findFirstOrThrow({ where: { tenant_id: tenantId, id } }),
       this.prisma.rndtechnosoft_candidate_addresses.findMany({ where: scope }),
       this.prisma.rndtechnosoft_candidate_education.findMany({ where: scope, orderBy: { sort_order: 'asc' } }),
       this.prisma.rndtechnosoft_candidate_experience.findMany({ where: scope, orderBy: { sort_order: 'asc' } }),
       this.prisma.rndtechnosoft_candidate_references.findMany({ where: scope, orderBy: { created_at: 'asc' } }),
+      this.prisma.rndtechnosoft_candidate_languages.findMany({ where: scope, orderBy: { sort_order: 'asc' } }),
     ]);
     const address = (type: string) => {
       const a = addresses.find((row) => row.address_type === type);
@@ -408,12 +440,34 @@ export class CandidateFormService {
         emergencyContactRelationship: candidate.emergency_contact_relationship,
         emergencyContactPhone: candidate.emergency_contact_phone,
         additionalInformation: candidate.additional_information,
+        maritalStatus: candidate.marital_status,
+        nativePlace: candidate.native_place,
+        currentLocation: candidate.current_location,
+        whatsappPhone: candidate.whatsapp_phone,
+        hasMajorIllness: candidate.has_major_illness,
+        isSmoker: candidate.is_smoker,
+        isAlcoholConsumer: candidate.is_alcohol_consumer,
+        isDifferentlyAbled: candidate.is_differently_abled,
+        hasPoliceRecord: candidate.has_police_record,
+        hasAcademicGap: candidate.has_academic_gap,
+        backlogCount: candidate.backlog_count,
+        reportsToDesignation: candidate.reports_to_designation,
+        reportsToName: candidate.reports_to_name,
+        directReportsCount: candidate.direct_reports_count,
+        currentFixedSalary: candidate.current_fixed_salary?.toString() ?? null,
+        currentVariablePay: candidate.current_variable_pay?.toString() ?? null,
+        currentTotalSalary: candidate.current_total_salary?.toString() ?? null,
+        careerGapDetails: candidate.career_gap_details,
       },
+      languages: languages.map((l) => ({ name: l.language_name, canSpeak: l.can_speak, canRead: l.can_read, canWrite: l.can_write })),
       addresses: { CURRENT: address('CURRENT'), PERMANENT: address('PERMANENT') },
-      education: education.map((e) => ({ qualification: e.qualification, institution: e.institution, university: e.university, passingYear: e.passing_year, score: e.score })),
+      education: education.map((e) => ({
+        qualification: e.qualification, institution: e.institution, university: e.university, passingYear: e.passing_year, score: e.score,
+        level: e.education_level, studyMode: e.study_mode, passingMonth: e.passing_month, attempts: e.attempt_count,
+      })),
       experience: experience.map((x) => ({
         companyName: x.company_name, designation: x.designation, startDate: day(x.start_date), endDate: day(x.end_date), isCurrent: x.is_current,
-        lastSalary: x.last_salary?.toString() ?? null, responsibilities: x.responsibilities,
+        lastSalary: x.last_salary?.toString() ?? null, responsibilities: x.responsibilities, leavingReason: x.leaving_reason,
       })),
       references: references.map((r) => ({ name: r.reference_name, relationship: r.relationship, companyName: r.company_name, phone: r.phone, email: r.email })),
     };

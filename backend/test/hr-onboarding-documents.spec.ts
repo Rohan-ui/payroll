@@ -320,11 +320,31 @@ describe('HRMS onboarding documents', () => {
   });
 
   describe("the candidate's link", () => {
-    it('is sent only once the offer is accepted and something is asked for', async () => {
+    it('is sent only once the candidate is selected and something is asked for', async () => {
       const early = await candidateAt('early', 'SCREENING');
       expect((await asA('post', `/onboarding/candidates/${early}/documents`, { items: [{ type: 'RESUME', isRequired: true }] })).status).toBe(201);
       expect(await statusOf(early)).toBe('SCREENING');
-      expect((await asA('post', `/onboarding/candidates/${early}/documents/link`)).status).toBe(409);
+      const tooEarly = await asA('post', `/onboarding/candidates/${early}/documents/link`);
+      expect([tooEarly.status, tooEarly.body.message]).toEqual([409, 'The upload link is sent once the candidate has been selected.']);
+
+      // A selected candidate can be sent the link and upload; their stage moves with the documents only after the offer is accepted.
+      const selected = await candidateAt('selected', 'SELECTED');
+      const asked = await asA('post', `/onboarding/candidates/${selected}/documents`, { items: [{ type: 'RESUME', isRequired: true }] });
+      expect(asked.status).toBe(201);
+      const before = smtp.messages.length;
+      expect((await asA('post', `/onboarding/candidates/${selected}/documents/link`)).status).toBe(200);
+      const token = tokenIn(smtp.messages[before].data);
+      const view = await publicGet(token, a.host);
+      expect(view.status).toBe(200);
+      const resume = view.body.data.requests[0] as { id: string };
+      expect((await publicUpload(token, resume.id, PDF, 'cv.pdf', a.host)).status).toBe(201);
+      expect(await statusOf(selected)).toBe('SELECTED');
+      // HR approves it against the candidate; the stage still waits for the offer.
+      const uploaded = (await documentsOf(selected)).requests[0].files[0];
+      expect((await asA('post', `/onboarding/candidates/${selected}/documents/files/${uploaded.id}/verify`)).status).toBe(200);
+      expect((await documentsOf(selected)).requests[0].state).toBe('VERIFIED');
+      expect(await statusOf(selected)).toBe('SELECTED');
+
       const nothing = await candidateAt('nothing', 'OFFER_ACCEPTED');
       expect((await asA('post', `/onboarding/candidates/${nothing}/documents/link`)).body.message).toBe('Ask for at least one document before sending the link.');
       expect((await call('post', `/onboarding/candidates/${ids.main}/documents/link`, viewer.token)).status).toBe(403);

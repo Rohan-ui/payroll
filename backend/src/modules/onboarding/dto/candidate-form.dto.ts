@@ -7,6 +7,11 @@ import {
 const PHONE = /^\+?[0-9 ()-]{6,24}$/;
 const PHONE_MESSAGE = 'Enter a phone number of digits, spaces, brackets or hyphens, optionally starting with +.';
 const DATE = { strict: true } as const;
+/** A non-negative amount with at most two decimals, kept as text so it stays exact. */
+const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
+const AMOUNT_MESSAGE = 'Enter an amount like 360000 or 360000.50, without commas.';
+export const EDUCATION_LEVELS = ['TENTH', 'TWELFTH', 'DIPLOMA', 'GRADUATION', 'POST_GRADUATION', 'OTHER'] as const;
+export const MARITAL_STATUSES = ['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'UNDISCLOSED'] as const;
 
 export class SendCandidateFormDto {
   /** How to send the link; email when left out. */
@@ -53,6 +58,19 @@ export class FormEducationDto {
 
   @IsOptional() @IsString() @MaxLength(32)
   score?: string;
+
+  /** Which row of the form: 10th, 12th, graduation... */
+  @IsOptional() @IsIn(EDUCATION_LEVELS)
+  level?: (typeof EDUCATION_LEVELS)[number];
+
+  @IsOptional() @IsIn(['REGULAR', 'PART_TIME'])
+  studyMode?: 'REGULAR' | 'PART_TIME';
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(12)
+  passingMonth?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1, { message: 'Attempts must be at least 1.' }) @Max(20)
+  attempts?: number;
 }
 
 export class FormExperienceDto {
@@ -77,6 +95,23 @@ export class FormExperienceDto {
 
   @IsOptional() @IsString() @MaxLength(2000)
   responsibilities?: string;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  leavingReason?: string;
+}
+
+export class FormLanguageDto {
+  @IsString() @MinLength(1, { message: 'Name the language.' }) @MaxLength(60)
+  name!: string;
+
+  @IsOptional() @IsBoolean()
+  canSpeak?: boolean;
+
+  @IsOptional() @IsBoolean()
+  canRead?: boolean;
+
+  @IsOptional() @IsBoolean()
+  canWrite?: boolean;
 }
 
 export class FormReferenceDto {
@@ -154,6 +189,56 @@ export class SubmitCandidateFormDto {
 
   @IsOptional() @IsString() @MaxLength(2000)
   additionalInformation?: string;
+
+  // ── The walk-in interview form: optional, so older links keep working ──
+
+  @IsOptional() @IsIn(MARITAL_STATUSES)
+  maritalStatus?: (typeof MARITAL_STATUSES)[number];
+
+  @IsOptional() @IsString() @MaxLength(120)
+  nativePlace?: string;
+
+  @IsOptional() @IsString() @MaxLength(120)
+  currentLocation?: string;
+
+  @IsOptional() @Matches(PHONE, { message: PHONE_MESSAGE })
+  whatsappPhone?: string;
+
+  @IsOptional() @IsBoolean() hasMajorIllness?: boolean;
+  @IsOptional() @IsBoolean() isSmoker?: boolean;
+  @IsOptional() @IsBoolean() isAlcoholConsumer?: boolean;
+  @IsOptional() @IsBoolean() isDifferentlyAbled?: boolean;
+  @IsOptional() @IsBoolean() hasPoliceRecord?: boolean;
+
+  @IsOptional() @ValidateNested({ each: true }) @Type(() => FormLanguageDto) @ArrayMaxSize(10)
+  languages?: FormLanguageDto[];
+
+  @IsOptional() @IsBoolean()
+  hasAcademicGap?: boolean;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(99)
+  backlogCount?: number;
+
+  @IsOptional() @IsString() @MaxLength(120)
+  reportsToDesignation?: string;
+
+  @IsOptional() @IsString() @MaxLength(160)
+  reportsToName?: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(9999)
+  directReportsCount?: number;
+
+  @IsOptional() @Matches(AMOUNT, { message: AMOUNT_MESSAGE })
+  currentFixedSalary?: string;
+
+  @IsOptional() @Matches(AMOUNT, { message: AMOUNT_MESSAGE })
+  currentVariablePay?: string;
+
+  @IsOptional() @Matches(AMOUNT, { message: AMOUNT_MESSAGE })
+  currentTotalSalary?: string;
+
+  @IsOptional() @IsString() @MaxLength(1000)
+  careerGapDetails?: string;
 
   /** The candidate confirms the details are true. */
   @IsIn([true], { message: 'Confirm that the details are correct.' })

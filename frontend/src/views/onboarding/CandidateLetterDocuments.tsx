@@ -481,19 +481,32 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
     }
   };
 
+  const STANDARD_LETTERS = ['Offer Letter', 'Letter of Appointment', 'Employee NDA'];
+  const canInstallStandard = can('onboarding.documents.manage') && can('documents.templates.manage');
+  const missingStandard = STANDARD_LETTERS.filter((name) => !availableTemplates.some((t) => t.name === name));
+  const [installingStandard, setInstallingStandard] = useState(false);
+  const installStandard = async () => {
+    setInstallingStandard(true);
+    try {
+      const result = await onboardingApi.installStandardTemplates();
+      toast.success(result.created.length ? `Added ${result.created.map((c) => c.name).join(', ')}` : 'The standard letters are already set up.');
+      setAvailableTemplates(await onboardingApi.listAvailableTemplates());
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The standard letters could not be added.');
+    } finally {
+      setInstallingStandard(false);
+    }
+  };
+
   // Move from Template selection to Placeholder Review
   const proceedToReview = async (template: AvailableTemplateSummary) => {
     setSelectedTemplate(template);
     setGenerating(true);
     try {
-      const info = await onboardingApi.getCandidatePlaceholders(candidateId);
+      const info = await onboardingApi.getCandidatePlaceholders(candidateId, template.id);
       setPlaceholderInfo(info);
-      // Initialize custom field values from existing candidate values
-      const initial: Record<string, string> = {};
-      info.missingFields.forEach((f) => {
-        initial[f.key] = '';
-      });
-      setCustomFieldValues(initial);
+      // Every variable the template uses starts at its current value and can be changed before generating.
+      setCustomFieldValues(Object.fromEntries((info.templateFields ?? info.missingFields.map((f) => ({ key: f.key, value: '' }))).map((f) => [f.key, f.value ?? ''])));
       setWorkflowState('review');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not load candidate information.');
@@ -1392,6 +1405,16 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
             </div>
 
             {/* Template list / grid */}
+            {!templatesLoading && canInstallStandard && missingStandard.length > 0 && (
+              <div className="mb-3 flex flex-col gap-2 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900 sm:flex-row sm:items-center sm:justify-between dark:border-teal-900/50 dark:bg-teal-950/30 dark:text-teal-100">
+                <span>
+                  <strong className="font-semibold">Standard letters:</strong> add {missingStandard.join(', ')} with your company&apos;s details filled in. You can edit their wording in Settings.
+                </span>
+                <button type="button" disabled={installingStandard} onClick={installStandard} className={primaryClass}>
+                  {installingStandard ? 'Adding…' : 'Add standard letters'}
+                </button>
+              </div>
+            )}
             {templatesLoading ? (
               <div className="h-48 rounded-xl bg-slate-100 dark:bg-[#1E1D2D] animate-pulse flex items-center justify-center text-xs text-slate-400">
                 Loading available templates…
@@ -1406,10 +1429,11 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[50vh] overflow-y-auto pr-1">
                 {filteredTemplates.map((template) => (
-                  <div
+                  <button
+                    type="button"
                     key={template.id}
                     onClick={() => proceedToReview(template)}
-                    className="p-3.5 rounded-xl border border-slate-200 dark:border-[#2B293E] hover:border-teal-500 dark:hover:border-teal-500 bg-white dark:bg-[#181724] cursor-pointer group transition-all shadow-2xs hover:shadow-sm"
+                    className="text-left p-3.5 rounded-xl border border-slate-200 dark:border-[#2B293E] hover:border-teal-500 dark:hover:border-teal-500 bg-white dark:bg-[#181724] cursor-pointer group transition-all shadow-2xs hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <h4 className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition-colors">
@@ -1419,14 +1443,14 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                         {template.kindLabel}
                       </Badge>
                     </div>
-                    <p className="text-xs text-slate-500 mt-1 line-clamp-2">{template.description}</p>
+                    {template.description && <p className="text-xs text-slate-500 mt-1 line-clamp-2">{template.description}</p>}
                     <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-100 dark:border-white/5 pt-2">
-                      <span>Version {template.versionNumber}</span>
+                      <span>{template.latestVersionNumber ? `Version ${template.latestVersionNumber}` : 'No wording yet'}</span>
                       <span className="font-semibold text-teal-600 dark:text-teal-400 group-hover:underline flex items-center gap-1">
                         Select template →
                       </span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -1462,59 +1486,55 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
             </div>
           }
         >
-          <div className="space-y-4">
-            {/* Missing fields notice */}
-            {placeholderInfo && placeholderInfo.missingFields.length > 0 ? (
-              <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/20 text-xs text-amber-900 dark:text-amber-200">
-                <div className="flex items-center gap-2 font-semibold mb-1">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>Some candidate fields are not yet set</span>
-                </div>
-                <p>
-                  You can provide values below before generating the letter, or edit them directly inside the document editor later.
+          <div className="space-y-3">
+            {placeholderInfo?.templateFields ? (
+              <>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  These are the variables this letter uses, filled from {candidateName}&apos;s profile, their latest offer and your company settings.
+                  Change any of them for this letter only. You can still edit the wording in the next step.
                 </p>
-                <div className="mt-3 space-y-2">
-                  {placeholderInfo.missingFields.map((field) => (
-                    <div key={field.key} className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-lg border border-amber-200 dark:border-amber-900/40">
-                      <label htmlFor={`custom-${field.key}`} className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        {field.label} <span className="font-normal text-slate-400 font-mono text-[10px]">({`{{${field.key}}}`})</span>
-                      </label>
-                      <input
-                        id={`custom-${field.key}`}
-                        type="text"
-                        placeholder={`Enter ${field.label.toLowerCase()}…`}
-                        value={customFieldValues[field.key] ?? ''}
-                        onChange={(e) => setCustomFieldValues({ ...customFieldValues, [field.key]: e.target.value })}
-                        className={fieldClass}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
+                {(() => {
+                  const empty = placeholderInfo.templateFields.filter((f) => !(customFieldValues[f.key] ?? '').trim()).length;
+                  return empty > 0 ? (
+                    <p role="status" className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                      {empty === 1 ? '1 variable is empty and will print blank.' : `${empty} variables are empty and will print blank.`} Fill them in or leave them for the editor.
+                    </p>
+                  ) : null;
+                })()}
+                <ul className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+                  {placeholderInfo.templateFields.map((f) => {
+                    const value = customFieldValues[f.key] ?? '';
+                    const changed = value !== f.value;
+                    return (
+                      <li key={f.key}>
+                        <label htmlFor={`var-${f.key}`} className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          <span>{f.label}</span>
+                          <span className="font-mono text-[10px] font-normal text-slate-400">{`{{${f.key}}}`}</span>
+                        </label>
+                        <div className="mt-1 flex gap-2">
+                          <input
+                            id={`var-${f.key}`}
+                            type="text"
+                            value={value}
+                            onChange={(e) => setCustomFieldValues({ ...customFieldValues, [f.key]: e.target.value })}
+                            placeholder="Empty: prints blank"
+                            className={`${fieldClass} ${!value.trim() ? 'border-amber-300 bg-amber-50/40' : ''}`}
+                          />
+                          {changed && (
+                            <button type="button" onClick={() => setCustomFieldValues({ ...customFieldValues, [f.key]: f.value })} className={actionClass} title="Use the value from the profile">
+                              Reset<span className="sr-only"> {f.label}</span>
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             ) : (
-              <div className="p-3 rounded-xl border border-teal-200 dark:border-teal-900/40 bg-teal-50 dark:bg-teal-950/20 text-xs text-teal-800 dark:text-teal-200 flex items-center gap-2">
-                <Check className="w-4 h-4 text-teal-600 shrink-0" />
-                <span>All standard candidate profile fields are available and mapped.</span>
-              </div>
+              <p className="text-xs text-slate-500">This template uses no variables. Generate it and edit the wording in the next step.</p>
             )}
-
-            {/* Candidate information summary preview */}
-            <div>
-              <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">
-                Candidate Information Used
-              </h4>
-              <div className="grid grid-cols-2 gap-2 text-xs p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-[#2B293E]">
-                {placeholderInfo &&
-                  Object.entries(placeholderInfo.placeholders)
-                    .filter(([k, v]) => v && ['candidate_name', 'candidate_id', 'designation', 'department', 'annual_salary', 'joining_date', 'candidate_email', 'company_name'].includes(k))
-                    .map(([key, val]) => (
-                      <div key={key}>
-                        <span className="text-slate-400 block text-[10px]">{key.replace(/_/g, ' ')}</span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 truncate block">{val}</span>
-                      </div>
-                    ))}
-              </div>
-            </div>
           </div>
         </Dialog>
       )}

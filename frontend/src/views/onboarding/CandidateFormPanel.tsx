@@ -116,6 +116,12 @@ export function describeDeliveries(outcomes: EmailOutcome[]): { tone: 'ok' | 'wa
   return { tone: failed.length ? 'warn' : 'ok', text: parts.join(' ') };
 }
 
+const yesNo = (v: boolean | null | undefined) => (v === true ? 'Yes' : v === false ? 'No' : null);
+const MARITAL: Record<string, string> = { SINGLE: 'Single', MARRIED: 'Married', DIVORCED: 'Divorced', WIDOWED: 'Widowed', UNDISCLOSED: 'Prefer not to say' };
+const LEVEL: Record<string, string> = { TENTH: '10th', TWELFTH: '12th', DIPLOMA: 'Diploma', GRADUATION: 'Graduation', POST_GRADUATION: 'Post graduation', OTHER: 'Other' };
+const passed = (year?: number | null, month?: number | null) =>
+  year ? (month ? new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : String(year)) : null;
+
 const address = (a: FormAddress | null) => (a ? [a.addressLine1, a.addressLine2, a.city, a.stateRegion, a.postalCode, a.countryCode].filter(Boolean).join(', ') : null);
 
 /** What the candidate submitted, in the order they filled it in. */
@@ -124,15 +130,33 @@ const Submitted: React.FC<{ review: CandidateFormReview }> = ({ review }) => {
   const facts: [string, React.ReactNode][] = [
     ['Date of birth', p.dateOfBirth && formatDate(p.dateOfBirth)],
     ['Gender', p.genderCode && (GENDER[p.genderCode] ?? p.genderCode)],
+    ['Marital status', p.maritalStatus && (MARITAL[p.maritalStatus] ?? p.maritalStatus)],
+    ['Native place', p.nativePlace],
+    ['Current location', p.currentLocation],
     ['Mobile', p.phone],
+    ['WhatsApp', p.whatsappPhone],
     ['Alternate number', p.alternatePhone],
     ['Current address', address(review.addresses.CURRENT)],
     ['Permanent address', address(review.addresses.PERMANENT) ?? (review.addresses.CURRENT ? 'Same as current' : null)],
     ['Total experience', p.totalExperienceYears && `${p.totalExperienceYears} years`],
+    ['Reports to', [p.reportsToName, p.reportsToDesignation].filter(Boolean).join(', ') || null],
+    ['People reporting to them', p.directReportsCount != null ? String(p.directReportsCount) : null],
+    ['Current fixed salary', p.currentFixedSalary && `${formatAmount(p.currentFixedSalary)} a year`],
+    ['Bonus / incentive', p.currentVariablePay && `${formatAmount(p.currentVariablePay)} a year`],
+    ['Current total salary', p.currentTotalSalary && `${formatAmount(p.currentTotalSalary)} a year`],
     ['Expected salary', p.expectedSalary && `${formatAmount(p.expectedSalary)} a year`],
     ['Notice period', p.noticePeriodDays !== null ? `${p.noticePeriodDays} days` : null],
     ['Last working date', p.lastWorkingDate && formatDate(p.lastWorkingDate)],
     ['Emergency contact', p.emergencyContactName && [p.emergencyContactName, p.emergencyContactRelationship, p.emergencyContactPhone].filter(Boolean).join(' · ')],
+    ['Academic gap', yesNo(p.hasAcademicGap)],
+    ['Backlogs / ATKTs', p.backlogCount != null ? String(p.backlogCount) : null],
+  ];
+  const declarations: [string, boolean | null | undefined][] = [
+    ['History of major illness', p.hasMajorIllness],
+    ['Smokes', p.isSmoker],
+    ['Consumes alcohol', p.isAlcoholConsumer],
+    ['Differently abled', p.isDifferentlyAbled],
+    ['Police record', p.hasPoliceRecord],
   ];
   return (
     <div className="space-y-4">
@@ -146,16 +170,39 @@ const Submitted: React.FC<{ review: CandidateFormReview }> = ({ review }) => {
         {p.skills && <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Skills</dt><dd className="whitespace-pre-wrap">{p.skills}</dd></div>}
       </dl>
 
+      {declarations.some(([, v]) => v !== null && v !== undefined) && (
+        <div>
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Health & declarations</h3>
+          <ul className="flex flex-wrap gap-2">
+            {declarations.map(([label, v]) => (
+              <li key={label} className={`rounded-full px-2.5 py-1 text-xs font-medium ${v ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300'}`}>
+                {label}: <strong>{yesNo(v) ?? 'Not answered'}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {review.languages && review.languages.length > 0 && (
+        <Table caption="Languages known" empty=""
+          headers={['Language', 'Speak', 'Read', 'Write']}
+          rows={review.languages.map((l) => [l.name, l.canSpeak ? 'Yes' : 'No', l.canRead ? 'Yes' : 'No', l.canWrite ? 'Yes' : 'No'])} />
+      )}
       <Table caption="Education" empty="No education given."
-        headers={['Qualification', 'Institution', 'University', 'Year', 'Score']}
-        rows={review.education.map((e) => [e.qualification, e.institution, e.university, e.passingYear, e.score])} />
+        headers={['Class', 'Degree', 'School / college', 'Board / university', 'Mode', 'Passed', 'Attempts', '%']}
+        rows={review.education.map((e) => [
+          e.level ? LEVEL[e.level] : null, e.qualification, e.institution, e.university,
+          e.studyMode === 'PART_TIME' ? 'Part time' : e.studyMode === 'REGULAR' ? 'Regular' : null,
+          passed(e.passingYear, e.passingMonth), e.attempts, e.score,
+        ])} />
       <Table caption="Employment history" empty="No previous jobs: a first job."
-        headers={['Company', 'Designation', 'Period', 'Last salary (year)']}
+        headers={['Company', 'Designation', 'Period', 'Last salary (year)', 'Reason for leaving']}
         rows={review.experience.map((x) => [
           x.companyName, x.designation,
           `${x.startDate ? formatDate(x.startDate) : '?'} – ${x.isCurrent ? 'now' : x.endDate ? formatDate(x.endDate) : '?'}`,
           x.lastSalary ? formatAmount(x.lastSalary) : null,
+          x.leavingReason,
         ])} />
+      {p.careerGapDetails && <p className="text-sm"><span className="text-xs text-slate-500">Career gap: </span>{p.careerGapDetails}</p>}
       <Table caption="References" empty="No references given."
         headers={['Name', 'Relationship', 'Company', 'Contact']}
         rows={review.references.map((r) => [r.name, r.relationship, r.companyName, [r.phone, r.email].filter(Boolean).join(' · ')])} />

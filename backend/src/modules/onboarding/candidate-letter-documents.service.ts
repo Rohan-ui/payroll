@@ -20,6 +20,7 @@ import {
   formatInr,
   formatLetterDate,
   HR_COMMON_PLACEHOLDERS,
+  salaryPlaceholders,
   PLACEHOLDERS,
   TemplateKind,
 } from '@/modules/documents/document-templates';
@@ -169,87 +170,186 @@ export class CandidateLetterDocumentsService {
   }
 
   /**
-   * Resolves all candidate-specific placeholders for review before document generation.
+   * Adds the standard onboarding letters (offer, appointment, NDA) as templates,
+   * skipping any this workspace already has under the same name. They start from
+   * the standard wording and the letterhead the workspace already uses, and are
+   * then edited like any other template.
    */
-  async getCandidatePlaceholders(tenantId: string, candidateId: string) {
-    if (!UUID_REGEX.test(candidateId)) throw new NotFoundException('Candidate not found.');
+  async installStandardTemplates(tenantId: string, actor: AuthenticatedTenantUser) {
+    // It creates templates, so it needs the template permission too, never less than Settings asks for.
+    await this.access.assertHoldsAll(tenantId, actor.tenantMemberId, ['documents.templates.manage'], 'Adding letter templates needs permission to manage document templates.');
+    const wanted: { kind: TemplateKind; name: string }[] = [
+      { kind: 'OFFER_LETTER', name: 'Offer Letter' },
+      { kind: 'APPOINTMENT_LETTER', name: 'Letter of Appointment' },
+      { kind: 'NDA', name: 'Employee NDA' },
+    ];
+    const [existing, usedLetterhead, letterheads] = await Promise.all([
+      this.prisma.rndtechnosoft_document_templates.findMany({
+        where: { tenant_id: tenantId, OR: wanted.map((w) => ({ template_kind: w.kind, template_name: w.name })) },
+        select: { template_kind: true, template_name: true },
+      }),
+      this.prisma.rndtechnosoft_document_template_versions.findFirst({
+        where: { tenant_id: tenantId, letterhead_id: { not: null } },
+        orderBy: { created_at: 'desc' },
+        select: { letterhead_id: true },
+      }),
+      this.prisma.rndtechnosoft_letterheads.findMany({ where: { tenant_id: tenantId }, select: { id: true }, take: 2 }),
+    ]);
+    const letterheadId = usedLetterhead?.letterhead_id ?? (letterheads.length === 1 ? letterheads[0].id : null);
+    const has = new Set(existing.map((t) => `${t.template_kind}:${t.template_name}`));
 
-    const candidate = await this.prisma.rndtechnosoft_candidates.findFirst({
-      where: { tenant_id: tenantId, id: candidateId },
-      include: {
-        rndtechnosoft_departments: { select: { department_name: true } },
-        rndtechnosoft_designations: { select: { designation_name: true } },
-        rndtechnosoft_employment_types: { select: { employment_type_name: true } },
-        recruiter: {
-          select: { rndtechnosoft_users: { select: { display_name: true, email: true } } },
-        },
-        rndtechnosoft_offers: {
-          orderBy: { created_at: 'desc' },
-          take: 1,
-          select: {
-            offer_code: true,
-            annual_ctc: true,
-            joining_date: true,
-            job_title: true,
-            rndtechnosoft_offer_components: {
-              orderBy: { sort_order: 'asc' },
-              select: { component_label: true, annual_amount: true },
+    const created: { id: string; kind: string; name: string }[] = [];
+    const skipped: string[] = [];
+    for (const w of wanted) {
+      if (has.has(`${w.kind}:${w.name}`)) {
+        skipped.push(w.name);
+        continue;
+      }
+      const template = await this.templates.create(tenantId, { kind: w.kind, name: w.name, letterheadId }, actor);
+      created.push({ id: template.id, kind: w.kind, name: w.name });
+    }
+    await this.audit.log({
+      tenantId, actorUserId: actor.userId, actorTenantMemberId: actor.tenantMemberId,
+      actionCode: 'STANDARD_LETTER_TEMPLATES_ADDED', entityType: 'DOCUMENT_TEMPLATE', entityId: created[0]?.id ?? tenantId,
+      metadata: { created: created.map((c) => c.name), skipped },
+    });
+    return { created, skipped };
+  }
+
+  /**
+   * Every value a candidate letter can use, from the candidate, their latest
+   * offer (pay lines included) and the company profile. With a template, also
+   * the variables that template uses, so they can be checked and changed before
+   * the letter is generated. Values nothing provides are left empty, never guessed.
+   */
+  async getCandidatePlaceholders(tenantId: string, candidateId: string, templateId?: string) {
+    if (!UUID_REGEX.test(candidateId)) throw new NotFoundException('Candidate not found.');
+    if (templateId !== undefined && !UUID_REGEX.test(templateId)) throw new BadRequestException('Invalid template ID.');
+
+    const [candidate, tenant, settingsRow, template] = await Promise.all([
+      this.prisma.rndtechnosoft_candidates.findFirst({
+        where: { tenant_id: tenantId, id: candidateId },
+        include: {
+          rndtechnosoft_departments: { select: { department_name: true } },
+          rndtechnosoft_designations: { select: { designation_name: true } },
+          rndtechnosoft_employment_types: { select: { employment_type_name: true } },
+          recruiter: { select: { rndtechnosoft_users: { select: { display_name: true, email: true } } } },
+          rndtechnosoft_offers: {
+            orderBy: { created_at: 'desc' },
+            take: 1,
+            select: {
+              offer_code: true,
+              annual_ctc: true,
+              joining_date: true,
+              job_title: true,
+              work_location: true,
+              probation_months: true,
+              expires_on: true,
+              special_terms: true,
+              reporting_manager_employee_id: true,
+              rndtechnosoft_offer_components: { orderBy: { sort_order: 'asc' }, select: { component_label: true, annual_amount: true } },
             },
           },
         },
-      },
-    });
-
+      }),
+      this.prisma.rndtechnosoft_tenants.findUnique({ where: { id: tenantId }, select: { display_name: true, legal_name: true } }),
+      this.prisma.rndtechnosoft_tenant_settings.findUnique({ where: { tenant_id: tenantId }, select: { settings: true } }),
+      templateId
+        ? this.prisma.rndtechnosoft_document_templates.findFirst({
+            where: { tenant_id: tenantId, id: templateId, is_archived: false },
+            select: { template_kind: true, rndtechnosoft_document_template_versions: { orderBy: { version_number: 'desc' }, take: 1, select: { title: true, body: true, body_document: true } } },
+          })
+        : null,
+    ]);
     if (!candidate) throw new NotFoundException('Candidate not found.');
+    if (templateId && !template) throw new NotFoundException('Document template not found.');
 
-    const tenant = await this.prisma.rndtechnosoft_tenants.findUnique({
-      where: { id: tenantId },
-      select: { display_name: true, legal_name: true },
-    });
+    const offer = candidate.rndtechnosoft_offers[0] ?? null;
+    const manager = offer?.reporting_manager_employee_id
+      ? await this.prisma.rndtechnosoft_employees.findFirst({ where: { tenant_id: tenantId, id: offer.reporting_manager_employee_id }, select: { first_name: true, last_name: true } })
+      : null;
+    const settings = settingsRow?.settings && typeof settingsRow.settings === 'object' && !Array.isArray(settingsRow.settings) ? (settingsRow.settings as Record<string, unknown>) : {};
+    const profile = settings.profile && typeof settings.profile === 'object' && !Array.isArray(settings.profile) ? (settings.profile as Record<string, unknown>) : {};
+    const profileText = (key: string) => (typeof profile[key] === 'string' && (profile[key] as string).trim() ? (profile[key] as string).trim() : null);
 
-    const latestOffer = candidate.rndtechnosoft_offers[0] ?? null;
-    const salaryValue = latestOffer?.annual_ctc ? formatInr(latestOffer.annual_ctc) : candidate.expected_salary ? formatInr(candidate.expected_salary) : null;
-    const joiningDate = latestOffer?.joining_date ? formatLetterDate(latestOffer.joining_date) : candidate.expected_joining_date ? formatLetterDate(candidate.expected_joining_date) : null;
-    const designation = latestOffer?.job_title || candidate.rndtechnosoft_designations?.designation_name || null;
-    const department = candidate.rndtechnosoft_departments?.department_name || null;
-    const companyName = tenant?.display_name || tenant?.legal_name || 'Company';
+    const salaryValue = offer?.annual_ctc ? formatInr(offer.annual_ctc) : candidate.expected_salary ? formatInr(candidate.expected_salary) : null;
+    const joiningDate = offer?.joining_date ? formatLetterDate(offer.joining_date) : candidate.expected_joining_date ? formatLetterDate(candidate.expected_joining_date) : null;
+    const designation = offer?.job_title || candidate.rndtechnosoft_designations?.designation_name || candidate.applied_position || null;
+    const companyName = profileText('company_name') || tenant?.display_name || tenant?.legal_name || 'Company';
     const recruiterName = candidate.recruiter?.rndtechnosoft_users?.display_name || candidate.recruiter?.rndtechnosoft_users?.email || null;
+    const today = formatLetterDate(new Date());
+    const experience = candidate.experience_years ? String(candidate.experience_years) : null;
+    const salaryTable = salaryPlaceholders(
+      (offer?.rndtechnosoft_offer_components ?? []).map((c) => ({ label: c.component_label, annualAmount: c.annual_amount })),
+      offer?.annual_ctc ?? null,
+    );
 
     const values: Record<string, string | null> = {
       candidate_name: candidate.full_name,
+      employee_name: candidate.full_name,
       first_name: candidate.full_name.trim().split(/\s+/)[0] || candidate.full_name,
       candidate_email: candidate.email,
+      email: candidate.email,
       candidate_phone: candidate.phone,
+      phone: candidate.phone,
       candidate_address: candidate.address,
+      address: candidate.address,
       candidate_code: candidate.candidate_code,
       candidate_id: candidate.candidate_code,
+      employee_code: candidate.candidate_code,
       job_title: designation,
-      designation: designation,
-      department: department,
-      joining_date: joiningDate,
-      annual_ctc: salaryValue,
-      annual_salary: salaryValue,
-      expected_salary: candidate.expected_salary ? formatInr(candidate.expected_salary) : null,
-      experience_years: candidate.experience_years ? String(candidate.experience_years) : null,
+      designation,
+      department: candidate.rndtechnosoft_departments?.department_name || null,
       employment_type: candidate.rndtechnosoft_employment_types?.employment_type_name || null,
+      joining_date: joiningDate,
+      expected_joining_date: candidate.expected_joining_date ? formatLetterDate(candidate.expected_joining_date) : null,
+      annual_salary: salaryValue,
+      salary: salaryValue,
+      expected_salary: candidate.expected_salary ? formatInr(candidate.expected_salary) : null,
+      experience_years: experience,
+      experience: experience ? `${experience} years` : null,
+      hiring_source: candidate.hiring_source,
       recruiter_name: recruiterName,
+      recruiter: recruiterName,
+      work_location: offer?.work_location || null,
+      reporting_manager: manager ? [manager.first_name, manager.last_name].filter(Boolean).join(' ') : null,
+      probation_period: offer?.probation_months ? `${offer.probation_months} month${offer.probation_months === 1 ? '' : 's'}` : null,
+      offer_reference: offer?.offer_code ?? null,
+      offer_expiry_date: offer?.expires_on ? formatLetterDate(offer.expires_on) : null,
+      special_terms: offer?.special_terms || null,
       company_name: companyName,
-      current_date: formatLetterDate(new Date()),
+      company_address: profileText('company_address'),
+      company_phone: profileText('primary_contact_phone'),
+      company_email: profileText('primary_contact_email'),
+      company_website: profileText('website_url'),
+      signatory_name: profileText('primary_contact_name'),
+      signatory_designation: null,
+      notice_period: null,
+      acceptance_days: null,
+      today,
+      date: today,
+      current_date: today,
+      ...salaryTable,
     };
 
     const missingFields: { key: string; label: string; current: string | null }[] = [];
-    const checkKeys: [string, string][] = [
+    for (const [k, lbl] of [
       ['designation', 'Designation / Job Title'],
       ['department', 'Department'],
       ['joining_date', 'Expected Joining Date'],
-      ['annual_ctc', 'Annual Compensation / CTC'],
-    ];
-
-    for (const [k, lbl] of checkKeys) {
-      if (!values[k]) {
-        missingFields.push({ key: k, label: lbl, current: values[k] ?? null });
-      }
+      ['annual_salary', 'Annual Compensation / CTC'],
+    ] as const) {
+      if (!values[k]) missingFields.push({ key: k, label: lbl, current: null });
     }
+
+    // The variables the chosen template uses, in the order they first appear, each with its current value.
+    const describe = new Map(HR_COMMON_PLACEHOLDERS.map((p) => [p.key, p.description]));
+    const version = template?.rndtechnosoft_document_template_versions[0];
+    const templateFields = version
+      ? [...new Set([...JSON.stringify(version.body_document ?? '').concat(version.title, version.body).matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}|"key":"([A-Za-z0-9_]+)"/g)].map((m) => m[1] ?? m[2]))]
+          .filter((key) => describe.has(key))
+          .map((key) => ({ key, label: describe.get(key) as string, value: values[key] ?? '' }))
+      : undefined;
 
     return {
       candidate: {
@@ -264,6 +364,7 @@ export class CandidateLetterDocumentsService {
       placeholders: values,
       missingFields,
       supportedPlaceholders: HR_COMMON_PLACEHOLDERS,
+      ...(templateFields ? { templateFields } : {}),
     };
   }
 
@@ -300,8 +401,12 @@ export class CandidateLetterDocumentsService {
       if (v !== null) combinedValues[k] = v;
     }
     if (dto.customValues) {
+      // Untrusted input: only known placeholders, only text, of a sane length (never keys like __proto__).
+      const known = new Set(HR_COMMON_PLACEHOLDERS.map((p) => p.key));
       for (const [k, v] of Object.entries(dto.customValues)) {
-        if (v && v.trim()) combinedValues[k] = v.trim();
+        if (!known.has(k) || typeof v !== 'string') continue;
+        if (v.length > 2000) throw new BadRequestException(`The value for {{${k}}} is too long.`);
+        if (v.trim()) combinedValues[k] = v.trim();
       }
     }
 

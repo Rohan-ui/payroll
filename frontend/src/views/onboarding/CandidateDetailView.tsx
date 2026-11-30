@@ -30,9 +30,9 @@ import {
   formatInTimezone,
   INTERVIEW_TYPE_LABELS,
   labelClass,
-  RECOMMENDATION_LABELS,
   STATUS_VARIANT,
 } from './onboarding-format';
+import { InterviewFeedback } from './interviews/InterviewFeedback';
 import { CancelInterviewDialog, DecisionDialog, describeEmails, FeedbackDialog, ScheduleInterviewDialog } from './InterviewDialogs';
 import { OFFER_VARIANT } from './OfferDetailView';
 import { OFFER_STATUS_LABELS, INTERVIEW_STATUS_META, isLiveInterview } from '../../api/onboarding.api';
@@ -377,14 +377,7 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
                         </Badge>
                       </div>
                       {interview.cancelReason && <p className="mt-1 text-xs text-slate-600">Cancelled: {interview.cancelReason}</p>}
-                      <ul className="mt-2 space-y-1 text-xs">
-                        {interview.panel.map((p) => (
-                          <li key={p.memberId} className="text-slate-700 dark:text-slate-300">
-                            <span className="font-semibold">{p.name}</span>:{' '}
-                            {p.submittedAt ? `${RECOMMENDATION_LABELS[p.recommendation!]}, ${p.rating}/5${p.notes ? `, “${p.notes}”` : ''}` : 'no feedback yet'}
-                          </li>
-                        ))}
-                      </ul>
+                      {interview.status !== 'CANCELLED' && <InterviewFeedback entries={interview.panel} className="mt-3" />}
                       {interview.decision && (
                         <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
                           Decision: {DECISION_LABELS[interview.decision]}{interview.decidedBy ? ` by ${interview.decidedBy}` : ''}{interview.decisionNotes ? `, “${interview.decisionNotes}”` : ''}

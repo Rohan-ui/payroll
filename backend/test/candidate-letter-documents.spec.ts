@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import 'reflect-metadata';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -551,6 +552,61 @@ describe('Candidate Letter Documents System', () => {
     const offer504 = offers.find((o) => o.offer_code === 'OFR-2026-504320');
     expect(offer504).toBeDefined();
     expect(offer504?.offer_status).toBe('EXPIRED');
+  });
+
+  it('installs the standard offer, appointment and NDA letters once, with their variables filled from the latest offer and changeable', async () => {
+    const first = await service.installStandardTemplates(tenantId, actor);
+    expect(first.created.length + first.skipped.length).toBe(3);
+    const again = await service.installStandardTemplates(tenantId, actor);
+    expect(again).toEqual({ created: [], skipped: ['Offer Letter', 'Letter of Appointment', 'Employee NDA'] });
+
+    // The latest offer's pay lines become the Annexure A figures.
+    const latest = await prisma.rndtechnosoft_offers.findFirstOrThrow({ where: { tenant_id: tenantId, candidate_id: harshitCandidateId }, orderBy: { created_at: 'desc' } });
+    await prisma.rndtechnosoft_offers.update({ where: { id: latest.id }, data: { work_location: 'Vapi', probation_months: 6 } });
+    await prisma.rndtechnosoft_offer_components.createMany({
+      data: [['Basic Salary', '156000'], ['House Rent Allowance', '58320'], ['Employer PF', '18720'], ['Professional Tax', '2400']].map(([label, amount], i) => ({
+        id: randomUUID(), tenant_id: tenantId, offer_id: latest.id, component_label: label, annual_amount: amount, sort_order: i,
+      })),
+    });
+
+    const offerTemplate = await prisma.rndtechnosoft_document_templates.findFirstOrThrow({ where: { tenant_id: tenantId, template_kind: 'OFFER_LETTER', template_name: 'Offer Letter' } });
+    const info = await service.getCandidatePlaceholders(tenantId, harshitCandidateId, offerTemplate.id);
+    const field = (key: string) => info.templateFields?.find((f) => f.key === key)?.value;
+    expect(field('first_name')).toBe('Harshit');
+    expect(field('basic_salary')).toBe('13,000');
+    expect(field('hra')).toBe('4,860');
+    expect(field('pf_employer')).toBe('1,560');
+    expect(field('pt')).toBe('200');
+    expect(field('probation_period')).toBe('6 months');
+    expect(field('work_location')).toBe('Vapi');
+    // Nothing provides the notice period: it is offered empty, never guessed.
+    expect(field('notice_period')).toBe('');
+    await expect(service.getCandidatePlaceholders(tenantId, harshitCandidateId, randomUUID())).rejects.toThrow('Document template not found.');
+
+    // Changed values win; unknown keys, non-text and prototype keys are ignored.
+    const generated = await service.generateDocument(tenantId, harshitCandidateId, {
+      templateId: offerTemplate.id,
+      customValues: JSON.parse('{"notice_period":"2 months","signatory_name":"Ravi Shah","__proto__":"x","nope":"y","designation":5}'),
+    });
+    const text = JSON.stringify(generated.document);
+    expect(text).toContain('2 months');
+    expect(text).toContain('Ravi Shah');
+    expect(text).toContain('13,000');
+    expect(text).not.toMatch(/\{\{/);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    await expect(service.generateDocument(tenantId, harshitCandidateId, { templateId: offerTemplate.id, customValues: { special_terms: 'x'.repeat(2001) } })).rejects.toThrow(/too long/);
+
+    for (const name of ['Letter of Appointment', 'Employee NDA']) {
+      const tpl = await prisma.rndtechnosoft_document_templates.findFirstOrThrow({ where: { tenant_id: tenantId, template_name: name } });
+      const doc = await service.generateDocument(tenantId, harshitCandidateId, { templateId: tpl.id });
+      expect(JSON.stringify(doc.document)).toContain('Harshit');
+    }
+  });
+
+  it('refuses to add the standard letters without permission to manage templates', async () => {
+    const denying = { assertHoldsAll: async () => { throw new ForbiddenException('no'); } };
+    const strict = new CandidateLetterDocumentsService(prisma as any, audit, denying as any, templates, pdf, docx, letterheads, {} as any);
+    await expect(strict.installStandardTemplates(tenantId, actor)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('Tenant Isolation: cannot read or update candidate document from another tenant', async () => {

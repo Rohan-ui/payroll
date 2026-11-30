@@ -104,6 +104,11 @@ export class InterviewsService {
         memberId: panelist.tenant_member_id,
         name: panelist.rndtechnosoft_tenant_members.rndtechnosoft_users.display_name || panelist.rndtechnosoft_tenant_members.rndtechnosoft_users.email,
         feedbackSubmitted: Boolean(panelist.feedback_submitted_at),
+        // The same feedback the candidate's page shows, so the interviews list can show it too.
+        rating: panelist.feedback_rating,
+        recommendation: panelist.feedback_recommendation,
+        notes: panelist.feedback_notes,
+        submittedAt: panelist.feedback_submitted_at,
       })),
       isMine: row.rndtechnosoft_interview_panelists.some((panelist) => panelist.tenant_member_id === actor.tenantMemberId),
     }));

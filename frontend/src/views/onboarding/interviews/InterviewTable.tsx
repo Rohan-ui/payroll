@@ -5,7 +5,8 @@ import { cn } from '../../../utils/cn';
 import { INTERVIEW_STATUS_META, type InterviewListItem } from '../../../api/onboarding.api';
 import { INTERVIEW_TYPE_LABELS } from '../onboarding-format';
 import { TYPE_ICON } from './InterviewCard';
-import { feedbackCount, STAGE_BY_ID, stageOf, timeLabel } from './interview-utils';
+import { feedbackEntries, STAGE_BY_ID, stageOf, timeLabel } from './interview-utils';
+import { FeedbackSummary, InterviewFeedback } from './InterviewFeedback';
 
 type SortKey = 'when' | 'candidate' | 'round' | 'stage';
 type Sort = { key: SortKey; asc: boolean };
@@ -28,6 +29,7 @@ const STAGE_ORDER = { awaiting: 0, upcoming: 1, passed: 2, failed: 3, cancelled:
 /** Every interview in the period as a sortable table; earliest first unless another column is picked. */
 export const InterviewTable: React.FC<{ rows: InterviewListItem[]; now: number; onOpen: (candidateId: string) => void }> = ({ rows, now, onOpen }) => {
   const [sort, setSort] = useState<Sort>({ key: 'when', asc: true });
+  const [openFeedback, setOpenFeedback] = useState<string | null>(null);
   const compare = (a: InterviewListItem, b: InterviewListItem) => {
     const by: Record<SortKey, number> = {
       when: a.startsAt.localeCompare(b.startsAt),
@@ -50,16 +52,19 @@ export const InterviewTable: React.FC<{ rows: InterviewListItem[]; now: number; 
             <Header id="round" sort={sort} onSort={setSort} className="hidden md:table-cell">Round</Header>
             <th scope="col" className="px-4 py-2.5 font-medium hidden lg:table-cell">Type</th>
             <th scope="col" className="px-4 py-2.5 font-medium hidden lg:table-cell">Panel</th>
+            <th scope="col" className="px-4 py-2.5 font-medium hidden md:table-cell">Feedback</th>
             <Header id="stage" sort={sort} onSort={setSort}>Status</Header>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-[#2B293E]">
           {sorted.map((row) => {
             const stage = STAGE_BY_ID[stageOf(row, now)];
-            const fb = feedbackCount(row);
+            const entries = feedbackEntries(row);
+            const isOpen = openFeedback === row.id;
             const Icon = TYPE_ICON[row.interviewType];
             return (
-              <tr key={row.id} onClick={() => onOpen(row.candidate.id)} className={cn('cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5', row.status === 'CANCELLED' && 'opacity-60')}>
+              <React.Fragment key={row.id}>
+              <tr onClick={() => onOpen(row.candidate.id)} className={cn('cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5', row.status === 'CANCELLED' && 'opacity-60')}>
                 <td className="px-4 py-3 whitespace-nowrap">
                   <span className="block font-medium text-slate-900 dark:text-slate-100">{new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(row.startsAt))}</span>
                   <span className="block text-xs text-slate-500 tabular-nums">{timeLabel(row.startsAt)} · {row.durationMinutes} min</span>
@@ -79,7 +84,19 @@ export const InterviewTable: React.FC<{ rows: InterviewListItem[]; now: number; 
                 </td>
                 <td className="px-4 py-3 hidden lg:table-cell text-slate-700 dark:text-slate-300">
                   <span className="block truncate max-w-[14rem]" title={row.panel.map((p) => p.name).join(', ')}>{row.panel.map((p) => p.name).join(', ') || '—'}</span>
-                  {fb.total > 0 && <span className="block text-xs text-slate-500">{fb.done} of {fb.total} feedback in</span>}
+                </td>
+                <td className="px-4 py-3 hidden md:table-cell">
+                  {row.status === 'CANCELLED' ? <span className="text-xs text-slate-400">—</span> : (
+                    <div className="flex flex-col items-start gap-1">
+                      <FeedbackSummary entries={entries} />
+                      {entries.length > 0 && (
+                        <button type="button" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); setOpenFeedback(isOpen ? null : row.id); }}
+                          className="rounded text-xs font-semibold text-teal-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:text-teal-300">
+                          {isOpen ? 'Hide feedback' : 'View feedback'}<span className="sr-only"> for {row.candidate.name}, round {row.roundNumber}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -88,6 +105,14 @@ export const InterviewTable: React.FC<{ rows: InterviewListItem[]; now: number; 
                   {row.status === 'RESCHEDULED' && <Badge variant={INTERVIEW_STATUS_META.RESCHEDULED.variant} size="sm" className="mt-1">Rescheduled</Badge>}
                 </td>
               </tr>
+              {isOpen && (
+                <tr className="bg-slate-50/60 dark:bg-white/5">
+                  <td colSpan={7} className="px-4 pb-4 pt-1">
+                    <InterviewFeedback entries={entries} className="bg-white dark:bg-[#181724]" />
+                  </td>
+                </tr>
+              )}
+              </React.Fragment>
             );
           })}
         </tbody>

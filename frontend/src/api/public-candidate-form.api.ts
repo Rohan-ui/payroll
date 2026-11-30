@@ -1,4 +1,4 @@
-import type { FormAddress, FormEducation, FormExperience, FormReference } from './onboarding.api';
+import type { FormAddress, FormEducation, FormExperience, FormLanguage, FormReference, WalkInAnswers } from './onboarding.api';
 
 /**
  * The candidate's information form. There is no session here: the one-time
@@ -7,7 +7,7 @@ import type { FormAddress, FormEducation, FormExperience, FormReference } from '
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
-export interface CandidateFormDetails {
+export interface CandidateFormDetails extends Partial<WalkInAnswers> {
   fullName: string;
   email: string;
   phone: string | null;
@@ -28,6 +28,7 @@ export interface CandidateFormDetails {
   education: FormEducation[];
   experience: FormExperience[];
   references: FormReference[];
+  languages?: FormLanguage[];
 }
 
 /** A document the form asks for, as the candidate sees it. */
@@ -71,6 +72,25 @@ export interface CandidateFormSubmission {
   emergencyContactPhone: string;
   references: FormReference[];
   additionalInformation?: string;
+  maritalStatus?: string;
+  nativePlace?: string;
+  currentLocation?: string;
+  whatsappPhone?: string;
+  hasMajorIllness?: boolean;
+  isSmoker?: boolean;
+  isAlcoholConsumer?: boolean;
+  isDifferentlyAbled?: boolean;
+  hasPoliceRecord?: boolean;
+  languages?: FormLanguage[];
+  hasAcademicGap?: boolean;
+  backlogCount?: number;
+  reportsToDesignation?: string;
+  reportsToName?: string;
+  directReportsCount?: number;
+  currentFixedSalary?: string;
+  currentVariablePay?: string;
+  currentTotalSalary?: string;
+  careerGapDetails?: string;
   confirmed: true;
 }
 
