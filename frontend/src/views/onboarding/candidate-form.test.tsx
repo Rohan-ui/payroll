@@ -97,6 +97,12 @@ describe('candidate’s own form', () => {
     await click(button('Submit my details'));
     expect(alert()).toBe('Enter your date of birth.');
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    // Every empty required field is highlighted; filled ones are not, and focus goes to the first one.
+    expect(inputs('Date of birth')[0].getAttribute('aria-invalid')).toBe('true');
+    expect(inputs('City')[0].getAttribute('aria-invalid')).toBe('true');
+    expect(inputs('Full name')[0].getAttribute('aria-invalid')).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.activeElement).toBe(inputs('Date of birth')[0]);
   });
 
   it('sends exactly what was entered and shows the end state', async () => {

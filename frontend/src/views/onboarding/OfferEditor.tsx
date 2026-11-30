@@ -4,7 +4,8 @@ import { onboardingApi, type OfferDetail, type OfferInput, type OnboardingMeta }
 import type { TemplateSummary } from '../../api/documents.api';
 import { toast } from '../../lib/toast';
 import { PdfViewer } from '../../components/ui/PdfViewer';
-import { fieldClass, labelClass } from './onboarding-format';
+import { SearchSelect } from '../../components/ui/SearchSelect';
+import { fieldClass, selectClass, labelClass } from './onboarding-format';
 
 interface Props {
   candidateId: string;
@@ -92,6 +93,7 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
   if (values.joiningDate && values.expiresOn && values.joiningDate < values.expiresOn) errors.push('The joining date must be on or after the last day to accept.');
   if (values.probationMonths && (!/^\d+$/.test(values.probationMonths) || Number(values.probationMonths) > 24)) errors.push('Probation must be 0 to 24 months.');
 
+  const pickValue = (name: 'departmentId' | 'designationId' | 'employmentTypeId') => ({ value: values[name], onChange: (v: string) => setValues((x) => ({ ...x, [name]: v })), className: fieldClass, placeholder: 'None' });
   const set = (name: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setValues((v) => ({ ...v, [name]: e.target.value }));
 
   const input = (): OfferInput => ({
@@ -170,7 +172,7 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
         <legend className="px-1 text-sm font-bold text-slate-900 dark:text-slate-100">Role</legend>
         <div className="sm:col-span-2">
           <label htmlFor={`${ids}-template`} className={labelClass}>Offer letter template *</label>
-          <select id={`${ids}-template`} value={values.templateVersionId} onChange={set('templateVersionId')} className={fieldClass}>
+          <select id={`${ids}-template`} value={values.templateVersionId} onChange={set('templateVersionId')} className={selectClass}>
             <option value="">{templates === null ? 'Loading…' : templates.length === 0 ? 'No approved offer letter template yet' : 'Choose a template'}</option>
             {templates?.map((t) => <option key={t.approvedVersion!.id} value={t.approvedVersion!.id}>{t.name} (version {t.approvedVersion!.number})</option>)}
           </select>
@@ -181,15 +183,15 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
         <div><label htmlFor={`${ids}-location`} className={labelClass}>Work location</label><input id={`${ids}-location`} value={values.workLocation} onChange={set('workLocation')} maxLength={200} className={fieldClass} /></div>
         <div>
           <label htmlFor={`${ids}-department`} className={labelClass}>Department</label>
-          <select id={`${ids}-department`} value={values.departmentId} onChange={set('departmentId')} className={fieldClass}><option value="">None</option>{meta?.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+          <SearchSelect id={`${ids}-department`} {...pickValue('departmentId')} searchPlaceholder="Search departments" options={(meta?.departments ?? []).map((d) => ({ value: d.id, label: d.name }))} />
         </div>
         <div>
           <label htmlFor={`${ids}-designation`} className={labelClass}>Designation</label>
-          <select id={`${ids}-designation`} value={values.designationId} onChange={set('designationId')} className={fieldClass}><option value="">None</option>{meta?.designations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+          <SearchSelect id={`${ids}-designation`} {...pickValue('designationId')} searchPlaceholder="Search designations" options={(meta?.designations ?? []).map((d) => ({ value: d.id, label: d.name }))} />
         </div>
         <div>
           <label htmlFor={`${ids}-type`} className={labelClass}>Employment type</label>
-          <select id={`${ids}-type`} value={values.employmentTypeId} onChange={set('employmentTypeId')} className={fieldClass}><option value="">None</option>{meta?.employmentTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+          <SearchSelect id={`${ids}-type`} {...pickValue('employmentTypeId')} searchPlaceholder="Search employment types" options={(meta?.employmentTypes ?? []).map((t) => ({ value: t.id, label: t.name }))} />
         </div>
         <div>
           <label htmlFor={`${ids}-manager`} className={labelClass}>Reporting manager</label>

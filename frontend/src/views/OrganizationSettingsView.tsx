@@ -13,6 +13,7 @@ import IndustriesMaster from '@/components/crm/IndustriesMaster';
 import { DocumentsView } from './documents/DocumentsView';
 import { DocumentTypesMaster } from './settings/DocumentTypesMaster';
 import { PhoneInputWithCountryCode } from '@/components/crm/PhoneInputWithCountryCode';
+import { OrgStructureMaster } from './settings/OrgStructureMaster';
 import { EmploymentTypesMaster } from './settings/EmploymentTypesMaster';
 import { WorkflowBuilderView } from './onboarding/workflow-builder/WorkflowBuilderView';
 
@@ -27,6 +28,7 @@ type SettingsTab =
   | 'modules'
   | 'documents'
   | 'employment-types'
+  | 'org-structure'
   | 'document-types'
   | 'onboarding-workflow'
   | 'integrations'
@@ -252,7 +254,7 @@ const EMPTY_MEMBER_FORM = { first_name: '', last_name: '', email: '', phone: '',
 
 /** Sections grouped by the job the admin is doing, in sidebar order. */
 const TAB_GROUPS: { label: string; tabs: SettingsTab[] }[] = [
-  { label: 'Workspace', tabs: ['organization', 'modules', 'employment-types'] },
+  { label: 'Workspace', tabs: ['organization', 'modules', 'org-structure', 'employment-types'] },
   { label: 'People & access', tabs: ['users', 'roles'] },
   { label: 'Hiring & documents', tabs: ['documents', 'document-types', 'onboarding-workflow'] },
   { label: 'CRM', tabs: ['integrations', 'industries'] },
@@ -264,6 +266,7 @@ const TAB_ORDER: SettingsTab[] = [
   'roles',
   'modules',
   'documents',
+  'org-structure',
   'employment-types',
   'onboarding-workflow',
   'integrations',
@@ -313,6 +316,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
     if (tab === 'modules') return canViewModules;
     if (tab === 'documents') return can('documents.view');
     if (tab === 'employment-types') return canViewOrg;
+    if (tab === 'org-structure') return canViewOrg;
     if (tab === 'onboarding-workflow') return canViewOrg || can('onboarding.candidates.manage');
     if (tab === 'industries') return crmEnabled && can('masters.industries.view');
     return crmEnabled && canViewOrg;
@@ -915,6 +919,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
   const TAB_META: Record<SettingsTab, { label: string; description: string; count?: number; icon: React.ReactNode }> = {
     organization: { label: 'Organization', description: 'Company profile, email (SMTP) and WhatsApp settings for this workspace.', icon: <Building2 className="w-4 h-4" aria-hidden="true" /> },
     modules: { label: 'Modules & apps', description: 'Switch business modules on or off and see usage against your plan.', icon: <Layers className="w-4 h-4" aria-hidden="true" /> },
+    'org-structure': { label: 'Departments & designations', description: 'Departments and job titles used in onboarding, offers and employee records.', icon: <Building2 className="w-4 h-4" aria-hidden="true" /> },
     'employment-types': { label: 'Employment types', description: 'Kinds of employment you hire for, such as full-time, contract or intern.', icon: <Briefcase className="w-4 h-4" aria-hidden="true" /> },
     users: { label: 'Team members', description: 'People who can sign in to this workspace, and the role each one has.', count: users.filter(isActiveMember).length, icon: <Users className="w-4 h-4" aria-hidden="true" /> },
     roles: { label: 'Roles & permissions', description: 'What each role may see and do. Changes apply on the member’s next request.', count: roles.length, icon: <ShieldCheck className="w-4 h-4" aria-hidden="true" /> },
@@ -2627,6 +2632,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
       {currentTab === 'integrations' && <LeadIntegrationsCenter />}
       {currentTab === 'industries' && <IndustriesMaster />}
       {currentTab === 'documents' && <DocumentsView />}
+      {currentTab === 'org-structure' && <OrgStructureMaster canEdit={canEditOrg} />}
       {currentTab === 'employment-types' && <EmploymentTypesMaster canEdit={canEditOrg} />}
       {currentTab === 'document-types' && <DocumentTypesMaster />}
       {currentTab === 'onboarding-workflow' && <WorkflowBuilderView />}

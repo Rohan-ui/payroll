@@ -160,5 +160,7 @@ export const RECOMMENDATION_LABELS = { STRONG_YES: 'Strong yes', YES: 'Yes', NO:
 export const DECISION_LABELS = { ADVANCE: 'Another round', SELECT: 'Selected', REJECT: 'Rejected' } as const;
 
 export const fieldClass =
-  'w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#12111A] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 aria-[invalid=true]:border-red-400';
+  'w-full min-h-[2.5rem] px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#12111A] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 shadow-sm transition-colors hover:border-slate-300 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 dark:disabled:bg-white/5 aria-[invalid=true]:border-red-400 aria-[invalid=true]:focus:ring-red-500/30';
+/** fieldClass for native selects: adds a chevron that matches the text fields. */
+export const selectClass = `${fieldClass} field-select`;
 export const labelClass = 'block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1';

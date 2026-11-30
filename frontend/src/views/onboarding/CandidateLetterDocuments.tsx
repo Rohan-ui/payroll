@@ -63,7 +63,7 @@ import {
   type EmailTemplateItem,
 } from '../../api/onboarding.api';
 import { documentsApi, type DocumentFormat, type LetterDocument, type Letterhead, type PageMargins } from '../../api/documents.api';
-import { fieldClass, formatDate, formatDateTime, labelClass } from './onboarding-format';
+import { fieldClass, selectClass, formatDate, formatDateTime, labelClass } from './onboarding-format';
 import { LetterEditor } from '../documents/LetterEditor';
 import { PAGE_SIZES, pxPerMm, uniformMargins } from '../documents/letterhead-geometry';
 import { toLayout, useElementImages, useLetterheadImages } from '../documents/LetterheadsView';
@@ -1753,7 +1753,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                   <select
                     value={selectedNextStatus}
                     onChange={(e) => setSelectedNextStatus(e.target.value)}
-                    className={fieldClass}
+                    className={selectClass}
                   >
                     {availableStatuses.map((st) => (
                       <option key={st} value={st}>
@@ -2108,7 +2108,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                         }
                         handleSelectEmailTemplate(e.target.value);
                       }}
-                      className={fieldClass}
+                      className={selectClass}
                     >
                       {emailPreview.availableTemplates.map((tpl) => (
                         <option key={tpl.id} value={tpl.id}>

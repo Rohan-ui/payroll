@@ -23,7 +23,7 @@ import {
   type DocumentVersionItem,
   type DocumentEmailItem,
 } from '../../api/onboarding.api';
-import { fieldClass, formatDate, formatDateTime, labelClass } from './onboarding-format';
+import { fieldClass, selectClass, formatDate, formatDateTime, labelClass } from './onboarding-format';
 
 interface Props {
   onOpenCandidate: (candidateId: string) => void;
@@ -243,7 +243,7 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
               setStatus(e.target.value);
               setPage(1);
             }}
-            className={fieldClass}
+            className={selectClass}
           >
             {STATUS_KEYS.map((s) => (
               <option key={s.key} value={s.key}>
@@ -264,7 +264,7 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
               setEmailStatus(e.target.value);
               setPage(1);
             }}
-            className={fieldClass}
+            className={selectClass}
           >
             <option value="ALL">All deliveries</option>
             <option value="SENT">Sent</option>
@@ -816,7 +816,7 @@ const CentralDocStatusModal: React.FC<{
             id={`${ids}-status-sel`}
             value={newStatus}
             onChange={(e) => setNewStatus(e.target.value)}
-            className={fieldClass}
+            className={selectClass}
           >
             <option value="">Select target status</option>
             {options.map((s) => (

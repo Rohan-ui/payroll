@@ -23,7 +23,7 @@ import {
 } from '../../api/onboarding-workflows.api';
 import {
   DECISION_LABELS,
-  fieldClass,
+  fieldClass, selectClass,
   formatAmount,
   formatDate,
   formatDateTime,
@@ -626,7 +626,7 @@ const StageDialog: React.FC<{ candidate: CandidateDetail; override: boolean; onC
           <label htmlFor={`${ids}-status`} className={labelClass}>
             {override ? 'Target stage (Administrative override) *' : 'Next permitted stage *'}
           </label>
-          <select id={`${ids}-status`} value={status} onChange={(e) => setStatus(e.target.value)} className={fieldClass}>
+          <select id={`${ids}-status`} value={status} onChange={(e) => setStatus(e.target.value)} className={selectClass}>
             <option value="">Choose new stage</option>
             {choices.map((c) => (
               <option key={c.value} value={c.value}>

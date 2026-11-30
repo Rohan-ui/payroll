@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseOption } from '../../test-support/search-select';
 
 /**
  * HRMS → Onboarding through the real screens (API stubbed): the dashboard
@@ -98,10 +99,10 @@ describe('Onboarding', () => {
   it('shows real counts, and each one opens the records it counts', async () => {
     await render();
     expect(calls.some((c) => c.url.startsWith('/api/v1/onboarding/dashboard?timezone='))).toBe(true);
-    expect(container.textContent).toContain('Awaiting feedback or decision');
+    expect(container.textContent).toContain('Awaiting a decision');
     act(() => button('Under review')?.click());
     await settle();
-    expect(calls.find((c) => c.url.startsWith('/api/v1/onboarding/candidates?'))?.url).toContain('status=SCREENING');
+    expect(calls.filter((c) => c.url.startsWith('/api/v1/onboarding/candidates?')).at(-1)?.url).toContain('status=SCREENING');
     expect(container.querySelector('tbody')?.textContent).toContain('Priya Rao');
   });
 
@@ -117,7 +118,7 @@ describe('Onboarding', () => {
     setValue(byLabel('Position'), 'Designer');
     // Only the minimal details are asked for; the candidate fills in the rest through their form.
     expect(byLabel('Expected salary')).toBeFalsy();
-    setValue(byLabel('Department'), 'd1');
+    await chooseOption(byLabel('Department'), 'Engineering');
     await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
     await settle();
     const post = calls.find((c) => c.method === 'POST');
@@ -125,6 +126,21 @@ describe('Onboarding', () => {
     expect(post?.body.status).toBeUndefined();
     // Sent the candidate form by email straight away, the default.
     expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/form/send'))?.body).toEqual({ channels: ['EMAIL'] });
+  });
+
+  it('filters candidates by recruiter on the server, and clears every filter at once', async () => {
+    await render();
+    act(() => button('Candidates')?.click());
+    await settle();
+    await chooseOption(byLabel('Recruiter'), 'Ravi Interviewer');
+    await settle();
+    const listCalls = () => calls.filter((c) => c.url.startsWith('/api/v1/onboarding/candidates?'));
+    expect(listCalls().at(-1)?.url).toContain('recruiterMemberId=m1');
+
+    act(() => button('Clear all filters')?.click());
+    await settle();
+    expect(listCalls().at(-1)?.url).not.toContain('recruiterMemberId');
+    expect(button('Clear all filters')).toBeUndefined();
   });
 
   it('opens a candidate with their timeline, and schedules an interview at the exact moment chosen', async () => {

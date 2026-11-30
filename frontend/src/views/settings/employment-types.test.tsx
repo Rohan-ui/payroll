@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openOptions } from '../../test-support/search-select';
 import { EmploymentTypesMaster } from './EmploymentTypesMaster';
 import { CandidateForm } from '../onboarding/CandidateForm';
 import type { CandidateDetail, OnboardingMeta } from '../../api/onboarding.api';
@@ -154,9 +155,9 @@ describe('CandidateForm Employment Type Integration', () => {
       );
     });
 
-    const select = container.querySelector('select[id$="-employmentTypeId"]') as HTMLSelectElement;
+    const select = container.querySelector('button[id$="-employmentTypeId"]') as HTMLButtonElement;
     expect(select).toBeTruthy();
-    const options = Array.from(select.options).map((o) => o.text);
+    const options = await openOptions(select);
     expect(options).toContain('Not decided');
     expect(options).toContain('Full-time');
     expect(options).toContain('Contract');
@@ -175,9 +176,10 @@ describe('CandidateForm Employment Type Integration', () => {
       );
     });
 
-    const select = container.querySelector('select[id$="-employmentTypeId"]') as HTMLSelectElement;
+    const select = container.querySelector('button[id$="-employmentTypeId"]') as HTMLButtonElement;
     expect(select).toBeTruthy();
-    expect(select.options[0]?.text).toBe('No employment types have been configured.');
+    expect(select.disabled).toBe(true);
+    expect(select.textContent).toBe('No employment types have been configured.');
     expect(container.textContent).toContain('No employment types have been configured.');
     expect(container.textContent).toContain('Create one now');
   });
@@ -242,9 +244,9 @@ describe('CandidateForm Employment Type Integration', () => {
       );
     });
 
-    const select = container.querySelector('select[id$="-employmentTypeId"]') as HTMLSelectElement;
+    const select = container.querySelector('button[id$="-employmentTypeId"]') as HTMLButtonElement;
     expect(select).toBeTruthy();
-    const options = Array.from(select.options).map((o) => o.text);
+    const options = await openOptions(select);
     expect(options).toContain('Probationary (Inactive)');
   });
 });

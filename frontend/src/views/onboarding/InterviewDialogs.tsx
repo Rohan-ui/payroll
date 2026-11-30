@@ -7,7 +7,7 @@ import {
   type InterviewActionResult,
   type OnboardingMeta,
 } from '../../api/onboarding.api';
-import { BROWSER_TIMEZONE, fieldClass, isoToZonedTime, labelClass, zonedTimeToIso } from './onboarding-format';
+import { BROWSER_TIMEZONE, fieldClass, selectClass, isoToZonedTime, labelClass, zonedTimeToIso } from './onboarding-format';
 
 type Done = (result: InterviewActionResult) => void;
 
@@ -284,7 +284,7 @@ export const FeedbackDialog: React.FC<{ interview: CandidateInterview; onClose: 
         </div>
       </fieldset>
       <label htmlFor={`${ids}-rec`} className={`${labelClass} mt-4`}>Recommendation *</label>
-      <select id={`${ids}-rec`} value={recommendation} onChange={(e) => setRecommendation(e.target.value)} className={fieldClass}>
+      <select id={`${ids}-rec`} value={recommendation} onChange={(e) => setRecommendation(e.target.value)} className={selectClass}>
         <option value="">Choose</option>
         <option value="STRONG_YES">Strong yes</option>
         <option value="YES">Yes</option>
