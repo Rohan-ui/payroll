@@ -42,12 +42,14 @@ const DETAIL = {
 const META = { departments: [{ id: 'd1', name: 'Engineering' }], designations: [], employmentTypes: [], members: [{ id: 'm1', name: 'Ravi Interviewer', email: 'ravi@x.test' }] };
 
 let calls: { url: string; method: string; body: any }[] = [];
+let detail: typeof DETAIL & { interviews: unknown[] } = DETAIL;
 let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
   granted = new Set(ALL);
   calls = [];
+  detail = DETAIL;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -60,7 +62,7 @@ beforeEach(() => {
       if (url.startsWith('/api/v1/onboarding/candidates/') && url.endsWith('/interviews')) {
         return json({ success: true, data: { candidate: { ...DETAIL, status: 'INTERVIEW_SCHEDULED' }, interviewId: 'i1', notifications: [{ recipient: 'priya@candidate.test', status: 'NOT_SENT', duplicate: false, error: 'The workspace has no active SMTP account.' }] } }, 201);
       }
-      if (url.startsWith('/api/v1/onboarding/candidates/')) return json({ success: true, data: DETAIL });
+      if (url.startsWith('/api/v1/onboarding/candidates/')) return json({ success: true, data: detail });
       return json({ success: true, data: [] });
     }),
   );
@@ -168,6 +170,29 @@ describe('Onboarding', () => {
     expect(post?.body).toMatchObject({ interviewType: 'ONLINE', startsAt: '2026-10-05T05:00:00.000Z', timezone: 'Asia/Kolkata', durationMinutes: 45, interviewerMemberIds: ['m1'] });
     // Emails that could not be sent are said so, with the reason.
     expect(container.querySelector('[role=status]')?.textContent).toContain('No email was sent. The workspace has no active SMTP account.');
+  });
+
+  it('lets every interviewer give feedback once the interview has started, not only the panel', async () => {
+    granted = new Set(['onboarding.view', 'onboarding.interviews.feedback']);
+    const round = (id: string, roundNumber: number, startsAt: string) => ({
+      id, roundNumber, roundName: null, interviewType: 'ONLINE', startsAt, durationMinutes: 45, timezone: 'Asia/Kolkata', location: null,
+      meetingLink: null, instructions: null, status: 'SCHEDULED', cancelReason: null, decision: null, decisionNotes: null, decidedBy: null, decidedAt: null,
+      isMine: false, panel: [{ memberId: 'm1', name: 'Ravi Interviewer', rating: null, recommendation: null, notes: null, submittedAt: null }],
+    });
+    detail = { ...DETAIL, status: 'INTERVIEW_SCHEDULED', interviews: [round('i1', 1, '2020-01-01T05:00:00Z'), round('i2', 2, '2099-01-01T05:00:00Z')] };
+    await render();
+    act(() => button('Candidates')?.click());
+    await settle();
+    act(() => button('Priya Rao')?.click());
+    await settle();
+    act(() => button('Interviews')?.click());
+    await settle();
+    // Not on either panel: round 1 has started, so feedback is open; round 2 explains when it opens.
+    const feedbackButtons = [...container.querySelectorAll('button')].filter((b) => b.textContent === 'Give feedback');
+    expect(feedbackButtons).toHaveLength(1);
+    expect(container.textContent).toContain('Feedback opens when the interview starts.');
+    act(() => feedbackButtons[0].click());
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('saving adds you to it');
   });
 
   it('offers only the actions the viewer may take', async () => {

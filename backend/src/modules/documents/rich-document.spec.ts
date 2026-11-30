@@ -80,7 +80,7 @@ describe('formatted letter documents', () => {
     const d = parse(defaultDocument('OFFER_LETTER'));
     const body = documentText(d).body;
     expect(documentText(d).title).toBe('OFFER LETTER');
-    for (const key of ['today', 'candidate_name', 'candidate_address', 'candidate_phone', 'candidate_email', 'designation', 'joining_date', 'basic_salary', 'hra', 'special_allowance', 'gross_salary', 'pf_employer', 'esic_employer', 'total_b', 'pf_employee', 'esic_employee', 'pt', 'total_c', 'net_salary', 'monthly_ctc', 'annual_salary', 'recruiter_name']) {
+    for (const key of ['today', 'candidate_name', 'candidate_address', 'candidate_phone', 'candidate_email', 'designation', 'joining_date', 'basic_salary', 'hra', 'special_allowance', 'gross_salary', 'pf_employer', 'esic_employer', 'total_b', 'pf_employee', 'esic_employee', 'pt', 'total_c', 'net_salary', 'monthly_ctc', 'annual_salary', 'signatory_name', 'first_name', 'company_name', 'probation_period', 'notice_period', 'acceptance_days', 'work_location']) {
       expect(body).toContain(`{{${key}}}`);
     }
     expect(body).toContain('Annexure - A');

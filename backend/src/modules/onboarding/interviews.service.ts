@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -237,17 +237,24 @@ export class InterviewsService {
     return { candidate: await this.candidates.get(tenantId, interview.candidate_id, actor.tenantMemberId), interviewId: interview.id };
   }
 
-  /** An interviewer's own feedback. Recording it marks a started interview as held. */
+  /**
+   * An interviewer's own feedback. Anyone allowed to give feedback may, not only
+   * the scheduled panel: their first feedback adds them to the panel, so it is
+   * listed and counted with the others. Recording it marks a started interview as held.
+   */
   async feedback(tenantId: string, interviewId: string, input: InterviewFeedbackDto, actor: AuthenticatedTenantUser) {
     const interview = await this.prisma.$transaction(async (tx) => {
       const current = await this.lockInterview(tx, tenantId, interviewId);
-      const panelist = await tx.rndtechnosoft_interview_panelists.findFirst({
-        where: { tenant_id: tenantId, interview_id: current.id, tenant_member_id: actor.tenantMemberId },
-      });
-      if (!panelist) throw new ForbiddenException('Only the interviewers on this interview can record feedback on it.');
       if (current.interview_status === 'CANCELLED') throw new ConflictException('This interview was cancelled.');
       if (current.decision) throw new ConflictException('A decision has already been made on this interview, so its feedback is final.');
       if (isLive(current.interview_status)) await this.markCompleted(tx, tenantId, current, actor);
+      const existing = await tx.rndtechnosoft_interview_panelists.findFirst({
+        where: { tenant_id: tenantId, interview_id: current.id, tenant_member_id: actor.tenantMemberId },
+      });
+      const joinedPanel = !existing;
+      const panelist = existing ?? (await tx.rndtechnosoft_interview_panelists.create({
+        data: { id: randomUUID(), tenant_id: tenantId, interview_id: current.id, tenant_member_id: actor.tenantMemberId },
+      }));
 
       await tx.rndtechnosoft_interview_panelists.update({
         where: { id: panelist.id },
@@ -262,7 +269,7 @@ export class InterviewsService {
         type: 'FEEDBACK_RECORDED',
         summary: `Round ${current.round_number} feedback: ${RECOMMENDATION_LABELS[input.recommendation]} (${input.rating}/5)`,
         actorMemberId: actor.tenantMemberId,
-        metadata: { interviewId: current.id, updated: Boolean(panelist.feedback_submitted_at) },
+        metadata: { interviewId: current.id, updated: Boolean(panelist.feedback_submitted_at), joinedPanel },
       });
       return current;
     });

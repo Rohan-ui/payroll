@@ -351,7 +351,9 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
               <ol className="mt-3 space-y-3">
                 {candidate.interviews.map((interview) => {
                   const started = new Date(interview.startsAt).getTime() <= now;
-                  const canFeedback = interview.isMine && can('onboarding.interviews.feedback') && interview.status !== 'CANCELLED' && !interview.decision && started;
+                  // Every interviewer may give feedback, not only the scheduled panel; it opens once the interview starts.
+                  const mayFeedback = can('onboarding.interviews.feedback') && interview.status !== 'CANCELLED' && !interview.decision;
+                  const canFeedback = mayFeedback && started;
                   const canDecide =
                     can('onboarding.candidates.decide') && interview.status === 'COMPLETED' && !interview.decision && candidate.status === 'INTERVIEW_COMPLETED';
                   const canManage = can('onboarding.interviews.schedule') && isLiveInterview(interview.status);
@@ -388,9 +390,10 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
                           Decision: {DECISION_LABELS[interview.decision]}{interview.decidedBy ? ` by ${interview.decidedBy}` : ''}{interview.decisionNotes ? `, “${interview.decisionNotes}”` : ''}
                         </p>
                       )}
-                      {(canFeedback || canDecide || canManage) && (
-                        <div className="mt-3 flex flex-wrap gap-2">
+                      {(mayFeedback || canDecide || canManage) && (
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
                           {canFeedback && <button type="button" onClick={() => setOpen({ kind: 'feedback', interview })} className={actionClass}>Give feedback</button>}
+                          {mayFeedback && !started && <span className="text-xs text-slate-500 dark:text-slate-400">Feedback opens when the interview starts.</span>}
                           {canDecide && <button type="button" onClick={() => setOpen({ kind: 'decide', interview })} className={actionClass}>Decide</button>}
                           {canManage && started && (
                             <button
