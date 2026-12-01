@@ -856,7 +856,8 @@ export const onboardingApi = {
     apiClient.post<Envelope<OfferActionResult>>(`${BASE}/offers/${id}/status`, payload).then((r) => r.data),
 
   /** Offer letter templates, to choose one for an offer (they are managed in Documents & letterheads). */
-  listTemplates: () => apiClient.get<Envelope<TemplateSummary[]>>(`${BASE}/templates`).then((r) => r.data),
+  /** Templates of one kind with their approved and draft versions (without a kind the server answers with letter summaries instead). */
+  listTemplates: (kind: string) => apiClient.get<Envelope<TemplateSummary[]>>(`${BASE}/templates${qs({ kind })}`).then((r) => r.data),
   /** Without wording, a template starts from the standard letter. */
 
   /** The offer's letter: the sent PDF, or a marked preview before that. Shown in the app; nothing changes. */

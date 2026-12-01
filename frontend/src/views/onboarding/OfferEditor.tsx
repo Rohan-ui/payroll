@@ -5,7 +5,7 @@ import type { TemplateSummary } from '../../api/documents.api';
 import { toast } from '../../lib/toast';
 import { PdfViewer } from '../../components/ui/PdfViewer';
 import { SearchSelect } from '../../components/ui/SearchSelect';
-import { fieldClass, selectClass, labelClass } from './onboarding-format';
+import { fieldClass, formatDate, selectClass, labelClass } from './onboarding-format';
 
 interface Props {
   candidateId: string;
@@ -69,7 +69,8 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
 
   useEffect(() => {
     onboardingApi
-      .listTemplates()
+      // Offers are made only from approved offer letter templates (the server checks the same).
+      .listTemplates('OFFER_LETTER')
       .then((rows) => setTemplates(rows.filter((t) => t.approvedVersion && !t.isArchived)))
       .catch((e: Error) => setTemplatesError(e.message));
   }, []);
@@ -149,8 +150,10 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
     }
   };
 
+  const chosenTemplate = templates?.find((t) => t.approvedVersion?.id === values.templateVersionId) ?? null;
+
   return (
-    <form onSubmit={save} noValidate className="space-y-5 max-w-4xl" aria-labelledby={`${ids}-title`}>
+    <form onSubmit={save} noValidate className="space-y-5 max-w-6xl" aria-labelledby={`${ids}-title`}>
       <div className="flex items-center gap-3">
         <button type="button" onClick={onCancel} aria-label="Back" className="p-2 rounded-lg border border-slate-200 dark:border-[#2B293E] hover:bg-slate-100 dark:hover:bg-white/10">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -168,8 +171,9 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
         </div>
       )}
 
-      <fieldset className="p-4 rounded-2xl border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#181724] grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <legend className="px-1 text-sm font-bold text-slate-900 dark:text-slate-100">Role</legend>
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="min-w-0 space-y-5">
+      <Section title="Role" hint="The letter template and the job being offered." bodyClass="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2">
           <label htmlFor={`${ids}-template`} className={labelClass}>Offer letter template *</label>
           <select id={`${ids}-template`} value={values.templateVersionId} onChange={set('templateVersionId')} className={selectClass}>
@@ -177,7 +181,7 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
             {templates?.map((t) => <option key={t.approvedVersion!.id} value={t.approvedVersion!.id}>{t.name} (version {t.approvedVersion!.number})</option>)}
           </select>
           {templatesError && <p className="mt-1 text-xs text-red-700">The templates could not be loaded: {templatesError}</p>}
-          {templates?.length === 0 && <p className="mt-1 text-xs text-slate-500">Create and approve one under Onboarding → Templates first.</p>}
+          {templates?.length === 0 && <p className="mt-1 text-xs text-slate-500">Create and approve an offer letter template in Settings → Documents &amp; letterheads first.</p>}
         </div>
         <div><label htmlFor={`${ids}-job`} className={labelClass}>Job title *</label><input id={`${ids}-job`} value={values.jobTitle} onChange={set('jobTitle')} maxLength={160} className={fieldClass} /></div>
         <div><label htmlFor={`${ids}-location`} className={labelClass}>Work location</label><input id={`${ids}-location`} value={values.workLocation} onChange={set('workLocation')} maxLength={200} className={fieldClass} /></div>
@@ -217,14 +221,13 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
             </>
           )}
         </div>
-      </fieldset>
+      </Section>
 
-      <fieldset className="p-4 rounded-2xl border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#181724] space-y-3">
-        <legend className="px-1 text-sm font-bold text-slate-900 dark:text-slate-100">Pay per year</legend>
+      <Section title="Pay per year" hint="Each line of the yearly pay; they add up to the CTC on the letter." bodyClass="space-y-3">
         <ol className="space-y-2">
           {components.map((component, index) => (
-            <li key={index} className="grid grid-cols-1 sm:grid-cols-[1fr_12rem_auto] gap-2 items-end">
-              <div>
+            <li key={index} className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_12rem_auto] gap-2 items-end">
+              <div className="col-span-2 sm:col-span-1">
                 <label htmlFor={`${ids}-label-${index}`} className={labelClass}>Line {index + 1} name *</label>
                 <input id={`${ids}-label-${index}`} value={component.label} maxLength={120} onChange={(e) => setComponents((all) => all.map((c, i) => (i === index ? { ...c, label: e.target.value } : c)))} className={fieldClass} />
               </div>
@@ -244,20 +247,44 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
           </button>
           <p className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums" data-offer-total>Total (CTC): {total === null ? '—' : inr(total)}</p>
         </div>
-      </fieldset>
+      </Section>
 
-      <fieldset className="p-4 rounded-2xl border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#181724] grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <legend className="px-1 text-sm font-bold text-slate-900 dark:text-slate-100">Dates and terms</legend>
+      <Section title="Dates and terms" bodyClass="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div><label htmlFor={`${ids}-expires`} className={labelClass}>Last day to accept *</label><input id={`${ids}-expires`} type="date" value={values.expiresOn} onChange={set('expiresOn')} className={fieldClass} /></div>
         <div><label htmlFor={`${ids}-joining`} className={labelClass}>Joining date *</label><input id={`${ids}-joining`} type="date" value={values.joiningDate} onChange={set('joiningDate')} className={fieldClass} /></div>
         <div><label htmlFor={`${ids}-probation`} className={labelClass}>Probation (months)</label><input id={`${ids}-probation`} inputMode="numeric" value={values.probationMonths} onChange={set('probationMonths')} className={fieldClass} /></div>
         <div className="sm:col-span-3"><label htmlFor={`${ids}-terms`} className={labelClass}>Special terms</label><textarea id={`${ids}-terms`} rows={3} value={values.specialTerms} onChange={set('specialTerms')} maxLength={5000} className={fieldClass} /></div>
-      </fieldset>
+      </Section>
+      </div>
 
-      <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
-        <button type="button" onClick={onCancel} disabled={saving} className="px-4 py-2 text-sm font-semibold rounded-xl border border-slate-200 dark:border-[#2B293E]">Cancel</button>
-        <button type="button" onClick={showPreview} disabled={saving || previewing} className="px-4 py-2 text-sm font-semibold rounded-xl border border-slate-200 dark:border-[#2B293E] disabled:opacity-50">{previewing ? 'Preparing preview…' : 'Preview letter'}</button>
-        <button type="submit" disabled={saving || previewing} className="px-4 py-2 text-sm font-semibold rounded-xl bg-teal-500 hover:bg-teal-600 text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save draft'}</button>
+      {/* The offer at a glance, with its actions, beside the form on wide screens and below it on narrow ones. */}
+      <aside aria-labelledby={`${ids}-summary`} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-[#2B293E] dark:bg-[#181724] xl:sticky xl:top-4">
+        <h2 id={`${ids}-summary`} className="text-sm font-bold text-slate-900 dark:text-slate-100">Offer summary</h2>
+        <dl className="mt-3 space-y-2.5 text-sm">
+          {([
+            ['Candidate', candidateName],
+            ['Template', chosenTemplate ? `${chosenTemplate.name} (v${chosenTemplate.approvedVersion?.number})` : null],
+            ['Job title', values.jobTitle.trim() || null],
+            ['Joining', values.joiningDate ? formatDate(values.joiningDate) : null],
+            ['Accept by', values.expiresOn ? formatDate(values.expiresOn) : null],
+          ] as const).map(([term, value]) => (
+            <div key={term} className="flex items-baseline justify-between gap-3">
+              <dt className="shrink-0 text-slate-500 dark:text-slate-400">{term}</dt>
+              <dd className={`min-w-0 break-words text-right ${value ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-400'}`}>{value ?? 'Not set'}</dd>
+            </div>
+          ))}
+          <div className="flex items-baseline justify-between gap-3 border-t border-slate-100 pt-2.5 dark:border-[#2B293E]">
+            <dt className="font-semibold text-slate-700 dark:text-slate-300">Total CTC per year</dt>
+            <dd className="text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">{total === null ? '—' : inr(total)}</dd>
+          </div>
+        </dl>
+        <div className="mt-4 flex flex-col gap-2">
+          <button type="submit" disabled={saving || previewing} className="w-full px-4 py-2 text-sm font-semibold rounded-xl bg-teal-500 hover:bg-teal-600 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 disabled:opacity-50">{saving ? 'Saving…' : 'Save draft'}</button>
+          <button type="button" onClick={showPreview} disabled={saving || previewing} className="w-full px-4 py-2 text-sm font-semibold rounded-xl border border-slate-200 dark:border-[#2B293E] hover:bg-slate-50 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:opacity-50">{previewing ? 'Preparing preview…' : 'Preview letter'}</button>
+          <button type="button" onClick={onCancel} disabled={saving} className="w-full px-4 py-2 text-sm font-semibold rounded-xl text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">Cancel</button>
+        </div>
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Saved as a draft; nothing is sent to the candidate until the offer is approved and you send it.</p>
+      </aside>
       </div>
       {preview && (
         <PdfViewer
@@ -272,3 +299,14 @@ export const OfferEditor: React.FC<Props> = ({ candidateId, candidateName, offer
     </form>
   );
 };
+
+/** A card of the offer form: a titled group whose heading sits inside the card, not on its border. */
+const Section: React.FC<{ title: string; hint?: string; bodyClass: string; children: React.ReactNode }> = ({ title, hint, bodyClass, children }) => (
+  <fieldset className="min-w-0 rounded-2xl border border-slate-200 bg-white dark:border-[#2B293E] dark:bg-[#181724]">
+    <legend className="float-left w-full border-b border-slate-100 px-4 py-3 dark:border-[#2B293E]">
+      <span className="block text-sm font-bold text-slate-900 dark:text-slate-100">{title}</span>
+      {hint && <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">{hint}</span>}
+    </legend>
+    <div className={`clear-both p-4 ${bodyClass}`}>{children}</div>
+  </fieldset>
+);
