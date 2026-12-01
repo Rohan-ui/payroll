@@ -202,6 +202,8 @@ const LetterheadEditor: React.FC<{ letterhead: Letterhead | null; onBack: () => 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<ArrayBuffer | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const canEdit = can('documents.templates.approve') && !saved?.isArchived;
 
   // The page the editor shows. Templates choose their own page size and margins.
@@ -486,10 +488,33 @@ const LetterheadEditor: React.FC<{ letterhead: Letterhead | null; onBack: () => 
               {saved.isArchived ? 'Restore' : 'Archive'}
             </button>
           )}
+          {saved && can('documents.templates.approve') && (
+            <button type="button" disabled={busy} onClick={() => { setDeleteError(null); setConfirmDelete(true); }}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-900/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50">
+              Delete
+            </button>
+          )}
           {canEdit && <button type="button" disabled={busy} onClick={save} className={primaryClass}>{busy ? 'Saving…' : saved ? 'Save letterhead' : 'Create letterhead'}</button>}
         </div>
       </div>
       {error && <p role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-800">{error}</p>}
+      {confirmDelete && saved && (
+        <Dialog
+          title={`Delete the ${saved.name} letterhead?`}
+          description="It is removed for good. A letterhead already used by a template or a letter can’t be deleted; archive it instead."
+          size="sm"
+          onClose={() => !busy && setConfirmDelete(false)}
+          footer={<>
+            <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className={actionClass}>Keep it</button>
+            <button type="button" disabled={busy}
+              onClick={() => act(async () => { await documentsApi.deleteLetterhead(saved.id); toast.success(`${saved.name} deleted`); setConfirmDelete(false); onBack(); }, setDeleteError)}
+              className="px-4 py-2 text-sm font-semibold rounded-xl bg-red-600 hover:bg-red-700 text-white disabled:opacity-50">{busy ? 'Deleting…' : 'Delete letterhead'}</button>
+          </>}
+        >
+          {saved.isDefault && <p className="text-sm text-slate-700 dark:text-slate-300">It is the default letterhead. New templates will start without one until you set another as default.</p>}
+          {deleteError && <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{deleteError}</p>}
+        </Dialog>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-5 items-start">
         <section aria-labelledby={`${ids}-page`} className="rounded-2xl border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#181724] min-w-0">

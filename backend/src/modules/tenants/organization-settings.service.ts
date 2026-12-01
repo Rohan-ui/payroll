@@ -50,6 +50,8 @@ const PROFILE_FIELDS = [
   'primary_contact_email',
   'primary_contact_phone',
   'company_address',
+  'company_email',
+  'company_phone',
 ] as const;
 
 /**
@@ -136,6 +138,8 @@ export class OrganizationSettingsService implements OnApplicationBootstrap {
         primary_contact_email: savedContactEmail ?? owner?.email ?? null,
         primary_contact_phone: text(profile.primary_contact_phone),
         company_address: text(profile.company_address),
+        company_email: text(profile.company_email),
+        company_phone: text(profile.company_phone),
         contact_is_workspace_owner: !savedContactEmail && Boolean(owner),
       },
       smtp: this.toPublicSmtp(settings.smtp),
@@ -198,6 +202,9 @@ export class OrganizationSettingsService implements OnApplicationBootstrap {
       primary_contact_email: input.primary_contact_email?.toLowerCase() || null,
       primary_contact_phone: input.primary_contact_phone || null,
       company_address: input.company_address || null,
+      // Left out (as the platform console does): kept as saved.
+      company_email: input.company_email === undefined ? text(before.company_email) : input.company_email.toLowerCase() || null,
+      company_phone: input.company_phone === undefined ? text(before.company_phone) : input.company_phone || null,
     };
 
     await this.prisma.$transaction(async (tx) => {

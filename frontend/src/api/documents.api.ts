@@ -262,6 +262,8 @@ export const documentsApi = {
   getLetterhead: (id: string) => apiClient.get<Envelope<Letterhead>>(`${BASE}/letterheads/${id}`).then((r) => r.data),
   createLetterhead: (input: LetterheadInput) => apiClient.post<Envelope<Letterhead>>(`${BASE}/letterheads`, input).then((r) => r.data),
   updateLetterhead: (id: string, input: LetterheadInput) => apiClient.put<Envelope<Letterhead>>(`${BASE}/letterheads/${id}`, input).then((r) => r.data),
+  /** Only a letterhead nothing has used can be deleted; the server says to archive it otherwise. */
+  deleteLetterhead: (id: string) => apiClient.delete<Envelope<null>>(`${BASE}/letterheads/${id}`).then(() => undefined),
   archiveLetterhead: (id: string, archived: boolean) => apiClient.post<Envelope<Letterhead>>(`${BASE}/letterheads/${id}/${archived ? 'archive' : 'restore'}`).then((r) => r.data),
   letterheadImage: (id: string, slot: LetterheadImageSlot) => fetchFile(`/api/v1${BASE}/letterheads/${id}/images/${slot}`),
   uploadLetterheadImage: (id: string, slot: LetterheadImageSlot, file: File) => uploadForm<Letterhead>(`${BASE}/letterheads/${id}/images/${slot}`, file, 'The image is larger than 2 MB. Upload a smaller copy.'),

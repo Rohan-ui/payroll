@@ -399,6 +399,18 @@ describe('HRMS letterheads and document previews', () => {
       ids.version = approved.body.data.versions[0].id;
     });
 
+    it('delete a letterhead nothing uses, and keep one a template uses so it can only be archived', async () => {
+      const inUse = await asA('delete', `/documents/letterheads/${ids.letterhead}`);
+      expect(inUse.status).toBe(409);
+      expect(inUse.body.message).toMatch(/Archive it instead/);
+      const spare = (await asA('post', '/documents/letterheads', letterheadInput({ name: 'Spare', isDefault: false }))).body.data.id as string;
+      expect((await call('delete', `/documents/letterheads/${spare}`, writer.token)).status).toBe(403);
+      expect((await asB('delete', `/documents/letterheads/${spare}`)).status).toBe(404);
+      expect((await asA('delete', `/documents/letterheads/${spare}`)).status).toBe(200);
+      expect((await asA('get', `/documents/letterheads/${spare}`)).status).toBe(404);
+      expect((await asA('get', `/documents/letterheads/${ids.letterhead}`)).status).toBe(200);
+    });
+
     it('preview the editor’s unsaved text and layout as a marked sample', async () => {
       const preview = await binary(
         call('post', '/documents/templates/preview-pdf', writer.token, { kind: 'OFFER_LETTER', title: 'Unsaved heading for {{candidate_name}}', body: BODY, letterheadId: ids.formal, marginsMm: { top: 25, right: 25, bottom: 25, left: 25 }, showPageNumbers: false }),

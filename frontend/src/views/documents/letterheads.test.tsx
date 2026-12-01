@@ -60,6 +60,7 @@ beforeEach(() => {
       calls.push({ url, method, body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body ?? null });
       if (url.endsWith('/preview-pdf') || url.endsWith('/pdf')) return pdf();
       if (url === '/api/v1/documents/letterheads' && method === 'POST') return json({ success: true, data: { ...LETTERHEAD, id: 'l2', name: 'Formal', isDefault: false } }, 201);
+      if (url.startsWith('/api/v1/documents/letterheads/') && method === 'DELETE') return json({ success: false, message: 'Official is used by 1 template version, so it can’t be deleted. Archive it instead: they keep it, and it can’t be chosen again.' }, 409);
       if (url === '/api/v1/documents/letterheads') return json({ success: true, data: [LETTERHEAD] });
       if (url.includes('/letterheads/l2/images/logo') && method === 'POST') return json({ success: true, data: { ...LETTERHEAD, id: 'l2', images: { logo: true, header: false, footer: false } } }, 201);
       if (url.includes('/images/')) return new Response(new Uint8Array([0x89, 0x50]), { status: 200 });
@@ -140,6 +141,19 @@ describe('letterheads', () => {
     act(() => (viewer()?.querySelector('[aria-label="Close"]') as HTMLButtonElement).click());
     expect(viewer()).toBeNull();
     expect(byLabel('Footer text').value).toBe('Unsaved footer');
+  });
+
+  it('asks before deleting, and shows why a letterhead in use can only be archived', async () => {
+    await act(async () => root.render(<LetterheadsView />));
+    await settle();
+    act(() => button('Official')?.click());
+    await settle();
+    act(() => button('Delete')?.click());
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('Delete the Official letterhead?');
+    await act(async () => button('Delete letterhead')?.click());
+    await settle();
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/documents/letterheads/l1'))).toBe(true);
+    expect(document.querySelector('[role=dialog] [role=alert]')?.textContent).toContain('Archive it instead');
   });
 
   it('is read-only for members who can’t approve templates', async () => {

@@ -21,6 +21,8 @@ interface PhoneInputWithCountryCodeProps {
   id?: string;
   name?: string;
   size?: 'sm' | 'md' | 'lg';
+  /** Accessible name for the number field when no <label htmlFor={id}> points at it. */
+  label?: string;
 }
 
 export function PhoneInputWithCountryCode({
@@ -34,7 +36,8 @@ export function PhoneInputWithCountryCode({
   className = '',
   id,
   name,
-  size = 'md'
+  size = 'md',
+  label,
 }: PhoneInputWithCountryCodeProps) {
   // Parse incoming value into countryCode and national number
   const parsed = useMemo(() => {
@@ -74,13 +77,15 @@ export function PhoneInputWithCountryCode({
     } ${disabled ? 'opacity-60 cursor-not-allowed' : ''} ${className}`}>
       
       {/* Country Code Dropdown */}
-      <div className="relative flex items-center shrink-0 border-r border-slate-200/80 bg-white/70 rounded-l-xl hover:bg-white transition-colors">
+      <div className="relative flex items-center shrink-0 max-w-[7rem] border-r border-slate-200/80 bg-white/70 rounded-l-xl hover:bg-white transition-colors">
         <select
           value={countryCode}
           onChange={(e) => handleCountryChange(e.target.value)}
           disabled={disabled}
-          className={`appearance-none pl-2.5 pr-6 bg-transparent font-semibold text-slate-800 focus:outline-none cursor-pointer ${heightClass}`}
+          // The closed box shows only the start ("🇮🇳 +91"), so a long country name can't squeeze the number field.
+          className={`w-full appearance-none truncate pl-2.5 pr-6 bg-transparent font-semibold text-slate-800 focus:outline-none cursor-pointer ${heightClass}`}
           title="Select Country Calling Code"
+          aria-label={label ? `${label}: country code` : 'Country calling code'}
         >
           {SORTED_COUNTRY_CODES.map((c) => (
             <option key={`${c.iso}-${c.code}`} value={c.code}>
@@ -92,7 +97,7 @@ export function PhoneInputWithCountryCode({
       </div>
 
       {/* Phone Number Input */}
-      <div className="relative flex-1 flex items-center">
+      <div className="relative flex-1 min-w-0 flex items-center">
         <div className="pl-2.5 pr-1 text-slate-400 pointer-events-none flex items-center">
           {isWhatsApp ? (
             <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
@@ -109,7 +114,8 @@ export function PhoneInputWithCountryCode({
           placeholder={placeholder}
           required={required}
           disabled={disabled}
-          className={`w-full pl-1 pr-3 bg-transparent font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${heightClass}`}
+          aria-label={label}
+          className={`w-full min-w-0 pl-1 pr-3 bg-transparent font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${heightClass}`}
         />
       </div>
     </div>

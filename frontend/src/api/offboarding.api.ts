@@ -392,6 +392,9 @@ export interface ExitDocument {
   generatedAt: string;
   /** Details the records lacked; the draft shows them as {{key}} and can't be issued until regenerated with them. */
   missing: string[];
+  /** The template the current version was made from; null for the standard wording. */
+  templateId: string | null;
+  templateName: string | null;
 }
 export interface ExitDocuments {
   documents: ExitDocument[];

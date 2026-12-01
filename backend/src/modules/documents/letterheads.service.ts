@@ -141,6 +141,28 @@ export class LetterheadsService {
     return this.get(tenantId, id);
   }
 
+  /**
+   * Deletes a letterhead nothing has used. One that a template version or a
+   * generated letter uses stays, so those keep printing on it: archive it instead.
+   */
+  async remove(tenantId: string, id: string, actor: AuthenticatedTenantUser) {
+    const current = await this.row(tenantId, id);
+    await this.write(tenantId, async (tx) => {
+      const [templates, letters] = await Promise.all([
+        tx.rndtechnosoft_document_template_versions.count({ where: { tenant_id: tenantId, letterhead_id: id } }),
+        tx.rndtechnosoft_candidate_documents.count({ where: { tenant_id: tenantId, letterhead_id: id } }),
+      ]);
+      if (templates + letters > 0) {
+        const uses = [templates && `${templates} template version${templates === 1 ? '' : 's'}`, letters && `${letters} letter${letters === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+        throw new ConflictException(`${current.letterhead_name} is used by ${uses}, so it can’t be deleted. Archive it instead: they keep it, and it can’t be chosen again.`);
+      }
+      await tx.rndtechnosoft_letterhead_elements.deleteMany({ where: { tenant_id: tenantId, letterhead_id: id } });
+      await tx.rndtechnosoft_letterhead_assets.deleteMany({ where: { tenant_id: tenantId, letterhead_id: id } });
+      await tx.rndtechnosoft_letterheads.delete({ where: { tenant_id_id: { tenant_id: tenantId, id } } });
+    });
+    await this.log(tenantId, actor, 'LETTERHEAD_DELETED', id, { name: current.letterhead_name, wasDefault: current.is_default });
+  }
+
   /** Stores a logo or artwork after checking it is a PNG or JPEG that PDFs can use. */
   async setImage(tenantId: string, id: string, slot: string, file: { buffer: Buffer; size: number } | undefined, actor: AuthenticatedTenantUser) {
     const kind = this.slot(slot);
