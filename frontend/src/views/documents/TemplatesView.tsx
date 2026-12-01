@@ -12,23 +12,26 @@ import { LetterEditor } from './LetterEditor';
 import { MARGIN_LIMITS, MIN_BODY_MM, PAGE_SIZES, pageFrame, pxPerMm, uniformMargins } from './letterhead-geometry';
 import { toLayout, useElementImages, useLetterheadImages } from './LetterheadsView';
 
-const KIND_LABELS: Record<string, string> = {
-  OFFER_LETTER: 'Offer letter',
-  QUOTATION: 'Quotation',
-  APPRAISAL_LETTER: 'Appraisal letter',
-  JOINING_LETTER: 'Joining letter',
-  EMPLOYMENT_AGREEMENT: 'Employment agreement',
-  CERTIFICATE: 'Certificate',
-  OFFBOARDING_LETTER: 'Offboarding letter'
-};
-
-/** The kinds that can be created, with what each is for and the name a new one starts with. */
-const KINDS: { kind: TemplateKind; label: string; plural: string; hint: string; name: string }[] = [
-  { kind: 'OFFER_LETTER', label: 'Offer letter', plural: 'Offer letters', hint: 'Used when drafting offers in Onboarding.', name: 'Standard offer letter' },
-  { kind: 'QUOTATION', label: 'Quotation', plural: 'Quotations', hint: 'Used to print quotations as PDFs in CRM.', name: 'Standard quotation' },
-  { kind: 'APPRAISAL_LETTER', label: 'Appraisal letter', plural: 'Appraisal letters', hint: 'Used for letters after appraisals are finalised.', name: 'Appraisal letter' },
-  {kind: 'OFFBOARDING_LETTER', label: 'Offboarding letter', plural: 'Offboarding letters', hint: 'Used For Offboarding Employees', name: 'Offboarding letter'}
+/** The kinds that can be created, grouped by where they are used, with what each is for and the name a new one starts with. */
+const KINDS: { kind: TemplateKind; group: string; label: string; plural: string; hint: string; name: string }[] = [
+  { kind: 'OFFER_LETTER', group: 'Hiring & onboarding', label: 'Offer letter', plural: 'Offer letters', hint: 'Used when drafting offers and candidate letters in Onboarding.', name: 'Standard offer letter' },
+  { kind: 'APPOINTMENT_LETTER', group: 'Hiring & onboarding', label: 'Letter of appointment (LOA)', plural: 'Appointment letters', hint: 'Sent to a selected candidate from their Letters section in Onboarding.', name: 'Letter of Appointment' },
+  { kind: 'NDA', group: 'Hiring & onboarding', label: 'Non-disclosure agreement (NDA)', plural: 'NDAs', hint: 'Sent to a selected candidate from their Letters section in Onboarding.', name: 'Employee NDA' },
+  { kind: 'EMPLOYMENT_CONTRACT', group: 'Hiring & onboarding', label: 'Employment contract', plural: 'Employment contracts', hint: 'Sent to a candidate from Onboarding.', name: 'Employment contract' },
+  { kind: 'EMPLOYMENT_AGREEMENT', group: 'Hiring & onboarding', label: 'Employment agreement', plural: 'Employment agreements', hint: 'Sent to a candidate from Onboarding.', name: 'Employment agreement' },
+  { kind: 'JOINING_LETTER', group: 'Hiring & onboarding', label: 'Joining letter', plural: 'Joining letters', hint: 'Confirms the joining date and first-day details.', name: 'Joining letter' },
+  { kind: 'WELCOME_LETTER', group: 'Hiring & onboarding', label: 'Welcome letter', plural: 'Welcome letters', hint: 'Welcomes a new hire before their first day.', name: 'Welcome letter' },
+  { kind: 'CUSTOM_HR', group: 'Hiring & onboarding', label: 'Other HR letter', plural: 'Other HR letters', hint: 'Any other letter sent to candidates from Onboarding.', name: 'HR letter' },
+  { kind: 'SALARY_REVISION', group: 'Employees', label: 'Salary revision letter', plural: 'Salary revision letters', hint: 'States a revised salary.', name: 'Salary revision letter' },
+  { kind: 'APPRAISAL_LETTER', group: 'Employees', label: 'Appraisal letter', plural: 'Appraisal letters', hint: 'Used for letters after appraisals are finalised.', name: 'Appraisal letter' },
+  { kind: 'CERTIFICATE', group: 'Employees', label: 'Certificate', plural: 'Certificates', hint: 'Certificates such as employment or internship completion.', name: 'Certificate' },
+  { kind: 'OFFBOARDING_LETTER', group: 'Exit', label: 'Offboarding letter', plural: 'Offboarding letters', hint: 'Used when offboarding employees.', name: 'Offboarding letter' },
+  { kind: 'EXPERIENCE_LETTER', group: 'Exit', label: 'Experience letter', plural: 'Experience letters', hint: 'Confirms an employee’s time and role with you.', name: 'Experience letter' },
+  { kind: 'RELIEVING_LETTER', group: 'Exit', label: 'Relieving letter', plural: 'Relieving letters', hint: 'Confirms an employee has been relieved of their duties.', name: 'Relieving letter' },
+  { kind: 'QUOTATION', group: 'CRM', label: 'Quotation', plural: 'Quotations', hint: 'Used to print quotations as PDFs in CRM.', name: 'Standard quotation' },
 ];
+const KIND_LABELS: Record<string, string> = Object.fromEntries(KINDS.map((k) => [k.kind, k.label]));
+const KIND_GROUPS = [...new Set(KINDS.map((k) => k.group))];
 const actionClass = 'px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#2B293E] hover:bg-slate-50 dark:hover:bg-white/5';
 
 /** Document templates: approved versions are what documents use; wording changes happen in a draft. */
@@ -56,7 +59,7 @@ export const TemplatesView: React.FC = () => {
         {can('documents.templates.manage') && <button type="button" onClick={() => setCreating(true)} className="px-4 py-2 text-sm font-semibold rounded-xl bg-teal-500 hover:bg-teal-600 text-white whitespace-nowrap">New template</button>}
       </div>
       <div role="group" aria-label="Kind of template" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-white/5">
-        {[{ kind: 'ALL' as const, plural: 'All' }, ...KINDS].map((k) => {
+        {[{ kind: 'ALL' as const, plural: 'All' }, ...KINDS.filter((k) => k.kind === kind || rows?.some((t) => t.kind === k.kind))].map((k) => {
           const count = rows?.filter((t) => k.kind === 'ALL' || t.kind === k.kind).length;
           return (
             <button key={k.kind} type="button" aria-pressed={kind === k.kind} onClick={() => setKind(k.kind)}
@@ -76,7 +79,7 @@ export const TemplatesView: React.FC = () => {
           <p className="mt-1 text-sm text-slate-500">
             {kind === 'QUOTATION' ? 'Create a quotation template and approve it to print quotations as PDFs.'
               : kind === 'APPRAISAL_LETTER' ? 'Create an appraisal letter template now; letters are made from it once appraisals are finalised.'
-                : 'Create an offer letter template and approve it before drafting offers.'}
+                : 'Create a template and approve its wording. Letters such as offers, LOAs and NDAs are then made from it in Onboarding.'}
           </p>
         </div>
       ) : (
@@ -141,17 +144,18 @@ const CreateTemplateDialog: React.FC<{ initialKind: TemplateKind; onClose: () =>
       footer={<><button type="button" onClick={onClose} className={actionClass}>Cancel</button><button type="button" disabled={busy} onClick={create} className="px-4 py-2 text-sm font-semibold rounded-xl bg-teal-500 hover:bg-teal-600 text-white disabled:opacity-50">{busy ? 'Creating…' : 'Create draft'}</button></>}
     >
       {error && <p role="alert" className="mb-3 p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-800">{error}</p>}
-      <fieldset className="mb-4">
-        <legend className={labelClass}>Kind *</legend>
-        <div className="space-y-2">
-          {KINDS.map((k) => (
-            <label key={k.kind} className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
-              <input type="radio" name={`${ids}-kind`} className="mt-1" checked={kind === k.kind} onChange={() => { setKind(k.kind); if (!named) setName(k.name); }} />
-              <span><span className="font-semibold">{k.label}</span><span className="block text-xs text-slate-500">{k.hint}</span></span>
-            </label>
+      <div className="mb-4">
+        <label htmlFor={`${ids}-kind`} className={labelClass}>Kind *</label>
+        <select id={`${ids}-kind`} value={kind} aria-describedby={`${ids}-kind-hint`} className={fieldClass}
+          onChange={(e) => { const next = KINDS.find((k) => k.kind === e.target.value); if (!next) return; setKind(next.kind); if (!named) setName(next.name); }}>
+          {KIND_GROUPS.map((group) => (
+            <optgroup key={group} label={group}>
+              {KINDS.filter((k) => k.group === group).map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
+            </optgroup>
           ))}
-        </div>
-      </fieldset>
+        </select>
+        <p id={`${ids}-kind-hint`} className="mt-1 text-xs text-slate-500">{KINDS.find((k) => k.kind === kind)?.hint}</p>
+      </div>
       <label htmlFor={`${ids}-name`} className={labelClass}>Name *</label>
       <input id={`${ids}-name`} value={name} onChange={(e) => { setName(e.target.value); setNamed(true); }} maxLength={160} className={fieldClass} />
     </Dialog>

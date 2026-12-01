@@ -20,7 +20,9 @@ const qs = (params: Record<string, string | undefined>) => {
   return text ? `?${text}` : '';
 };
 
-export type TemplateKind = 'OFFER_LETTER' | 'QUOTATION' | 'APPRAISAL_LETTER' | 'OFFBOARDING_LETTER';
+export type TemplateKind =
+  | 'OFFER_LETTER' | 'APPOINTMENT_LETTER' | 'EMPLOYMENT_CONTRACT' | 'EMPLOYMENT_AGREEMENT' | 'JOINING_LETTER' | 'WELCOME_LETTER' | 'NDA'
+  | 'SALARY_REVISION' | 'EXPERIENCE_LETTER' | 'RELIEVING_LETTER' | 'CERTIFICATE' | 'CUSTOM_HR' | 'OFFBOARDING_LETTER' | 'QUOTATION' | 'APPRAISAL_LETTER';
 
 export interface TemplateSummary {
   id: string;

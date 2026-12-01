@@ -1203,6 +1203,8 @@ export interface AvailableTemplateSummary {
   latestVersionNumber: number | null;
   updatedAt?: string;
   hasWording: boolean;
+  /** False until its wording is approved in Settings; letters can't be made from it before then. */
+  isApproved: boolean;
   letterheadId: string | null;
   pageSize: string;
   marginsMm: { top: number; right: number; bottom: number; left: number };

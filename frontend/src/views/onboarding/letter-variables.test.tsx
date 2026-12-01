@@ -9,7 +9,7 @@ let granted = new Set<string>();
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ can: (p: string) => granted.has(p) }) }));
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify({ success: true, data }), { status, headers: { 'Content-Type': 'application/json' } });
-const template = (id: string, name: string, kind: string) => ({ id, name, kind, kindLabel: kind, category: 'EMPLOYMENT_LETTERS', hasWording: true, latestVersionNumber: 1 });
+const template = (id: string, name: string, kind: string, isApproved = true) => ({ id, name, kind, kindLabel: kind, category: 'EMPLOYMENT_LETTERS', hasWording: isApproved, isApproved, latestVersionNumber: isApproved ? 1 : null });
 let templates = [template('t-old', 'Custom letter', 'CUSTOM_HR')];
 let calls: { url: string; method: string; body: unknown }[] = [];
 let letters: unknown[] = [];
@@ -70,6 +70,19 @@ afterEach(() => {
 });
 
 describe('letters sent after selection', () => {
+  it('lets only templates with approved wording be picked, and says where to approve the rest', async () => {
+    templates = [template('t-nda', 'Employee NDA', 'NDA', false)];
+    await act(async () => root.render(<CandidateLetterDocuments candidateId="c1" candidateName="Sahil Bhanushali" />));
+    await settle();
+    await act(async () => button('Create letter')?.click());
+    await settle();
+    const card = [...document.querySelectorAll('button')].find((b) => b.querySelector('h4')?.textContent === 'Employee NDA') as HTMLButtonElement;
+    expect(card.disabled).toBe(true);
+    expect(card.textContent).toContain('approve its wording in Settings');
+    await act(async () => card.click());
+    expect(calls.some((c) => c.url.includes('/letter-placeholders'))).toBe(false);
+  });
+
   it('adds the standard letters, then shows every variable of the chosen one, prefilled and changeable', async () => {
     await act(async () => root.render(<CandidateLetterDocuments candidateId="c1" candidateName="Sahil Bhanushali" />));
     await settle();
