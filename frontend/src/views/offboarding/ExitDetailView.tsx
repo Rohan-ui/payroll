@@ -183,7 +183,7 @@ export const ExitDetailView: React.FC<{ id: string; onBack: () => void; onChange
       )}
 
       {(exit.status === 'IN_PROGRESS' || exit.status === 'COMPLETED') && (
-        <ExitDocumentsPanel separationId={exit.id} employeeName={exit.employee.name} isCompleted={exit.status === 'COMPLETED'} />
+        <ExitDocumentsPanel separationId={exit.id} employeeName={exit.employee.name} isCompleted={exit.status === 'COMPLETED'} completionBlockers={exit.blockers} />
       )}
 
       {(exit.status === 'IN_PROGRESS' || exit.status === 'COMPLETED') && (

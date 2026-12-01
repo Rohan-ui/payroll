@@ -13,10 +13,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 let granted = new Set<string>();
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ can: (p: string) => granted.has(p) }) }));
 vi.mock('../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-const { ExitDocumentsPanel } = await import('./ExitDocumentsPanel');
+const { ExitDocumentsPanel, missingAdvice } = await import('./ExitDocumentsPanel');
 
 const TYPES = [{ type: 'EXPERIENCE_LETTER', label: 'Experience letter' }, { type: 'RELIEVING_LETTER', label: 'Relieving letter' }, { type: 'FULL_AND_FINAL_STATEMENT', label: 'Full and final statement' }];
-const experience = (extra: Record<string, unknown> = {}) => ({ id: 'd1', type: 'EXPERIENCE_LETTER', label: 'Experience letter', title: 'Sneha - Experience letter', status: 'DRAFT', version: 2, generatedBy: 'Priya', generatedAt: '2025-09-01T05:00:00.000Z', missing: [], ...extra });
+const experience = (extra: Record<string, unknown> = {}) => ({ id: 'd1', type: 'EXPERIENCE_LETTER', label: 'Experience letter', title: 'Sneha - Experience letter', status: 'DRAFT', version: 2, generatedBy: 'Priya', generatedAt: '2025-09-01T05:00:00.000Z', missing: [], templateId: null, templateName: null, ...extra });
 
 let documents: Record<string, unknown>[];
 let calls: { method: string; path: string; body: unknown }[];
@@ -76,11 +76,21 @@ describe('exit documents', () => {
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ documentType: 'RELIEVING_LETTER', templateId: 't2' });
   });
 
+  it('keeps the template a draft was made from when it is regenerated', async () => {
+    granted = new Set(['offboarding.view', 'offboarding.documents.manage']);
+    documents = [experience({ templateId: 't2', templateName: 'Company exit letter' })];
+    await render();
+    expect(container.textContent).toContain('from Company exit letter');
+    expect((document.getElementById('exit-doc-template-EXPERIENCE_LETTER') as HTMLSelectElement).value).toBe('t2');
+    await click(buttons(/^Regenerate$/)[0]);
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ documentType: 'EXPERIENCE_LETTER', templateId: 't2' });
+  });
+
   it('says what the records lack and holds back issuing until it is fixed', async () => {
     granted = new Set(['offboarding.view', 'offboarding.documents.manage', 'offboarding.documents.issue']);
     documents = [experience({ missing: ['department'] })];
     await render(true);
-    expect(container.textContent).toContain('Missing from the records: department');
+    expect(container.textContent).toContain('Sneha Patil’s department: add in People → Sneha Patil');
     expect(buttons(/Issue…/)[0].disabled).toBe(true);
   });
 
@@ -90,11 +100,22 @@ describe('exit documents', () => {
     await render(false);
     expect(buttons(/^Regenerate$/)).toHaveLength(0);
     expect(buttons(/Issue…/)[0].disabled).toBe(true);
+    expect(container.textContent).toContain('Can be issued once the exit is complete');
+    expect(container.textContent).toContain('Nothing is holding it up: complete the exit above.');
     await act(async () => root.unmount());
     root = createRoot(container);
     await render(true);
     await click(buttons(/Issue…/)[0]);
     expect(document.body.textContent).toContain('Issue Sneha Patil’s experience letter?');
+  });
+
+  it('says what still stops the exit being completed, next to the letter', async () => {
+    granted = new Set(['offboarding.view', 'offboarding.documents.issue']);
+    documents = [experience()];
+    await act(async () => root.render(<ExitDocumentsPanel separationId="s1" employeeName="Sneha Patil" isCompleted={false} completionBlockers={['The last working day, 2026-12-31, hasn’t come yet.']} />));
+    await settle();
+    expect(buttons(/Issue…/)[0].disabled).toBe(true);
+    expect(container.textContent).toContain('Still to do before it can be completed: The last working day, 2026-12-31, hasn’t come yet.');
   });
 
   it('shows an issued document without ways to change it', async () => {
@@ -105,5 +126,14 @@ describe('exit documents', () => {
     expect(buttons(/^Regenerate$/)).toHaveLength(0);
     expect(buttons(/Issue…/)).toHaveLength(0);
     expect(buttons(/^Preview$/)).toHaveLength(1);
+  });
+});
+
+describe('missing details', () => {
+  it('says where each missing detail is kept', () => {
+    expect(missingAdvice(['company_email', 'reporting_manager', 'email', 'candidate_email'], 'Sneha')).toEqual([
+      'Sneha’s reporting manager, email: add in People → Sneha (Personal or Employment tab).',
+      'The company email: add in Settings → Organization.',
+    ]);
   });
 });

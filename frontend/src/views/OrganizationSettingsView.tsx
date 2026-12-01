@@ -51,6 +51,8 @@ interface OrgProfileForm {
   primary_contact_email: string;
   primary_contact_phone: string;
   company_address: string;
+  company_email: string;
+  company_phone: string;
 }
 
 interface WorkspaceInfo {
@@ -223,6 +225,8 @@ const EMPTY_PROFILE: OrgProfileForm = {
   primary_contact_email: '',
   primary_contact_phone: '',
   company_address: '',
+  company_email: '',
+  company_phone: '',
 };
 
 const EMPTY_SMTP: SmtpForm = {
@@ -417,6 +421,8 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
       primary_contact_email: t.primary_contact_email ?? '',
       primary_contact_phone: t.primary_contact_phone ?? '',
       company_address: t.company_address ?? '',
+      company_email: t.company_email ?? '',
+      company_phone: t.company_phone ?? '',
     });
     setTenantQuotas(data.quotas);
     setSmtpSettings(
@@ -1257,54 +1263,98 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label htmlFor="org-website" className="text-xs font-bold text-slate-700">Website <span className="font-normal text-slate-400">(optional)</span></label>
-                      <div className="relative">
-                        <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
-                        <input
-                          id="org-website"
-                          type="url"
-                          value={orgProfile.website_url}
-                          onChange={(e) => setOrgProfile({ ...orgProfile, website_url: e.target.value })}
-                          placeholder="https://www.example.com"
-                          className={`${inputClass} pl-9`}
-                        />
-                      </div>
+                  <div className="space-y-1">
+                    <label htmlFor="org-subdomain" className="text-xs font-bold text-slate-700">Workspace address</label>
+                    <div className="flex items-center">
+                      <input
+                        id="org-subdomain"
+                        type="text"
+                        value={workspace?.subdomain ?? ''}
+                        readOnly
+                        aria-describedby="org-subdomain-hint"
+                        className="w-full min-w-0 bg-slate-100 border border-slate-200 rounded-l-xl px-3 py-2 text-xs font-mono font-bold text-slate-600"
+                      />
+                      <span className="bg-slate-200/80 border border-l-0 border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 rounded-r-xl font-mono">
+                        .voogyo.com
+                      </span>
                     </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="org-subdomain" className="text-xs font-bold text-slate-700">Workspace address</label>
-                      <div className="flex items-center">
-                        <input
-                          id="org-subdomain"
-                          type="text"
-                          value={workspace?.subdomain ?? ''}
-                          readOnly
-                          aria-describedby="org-subdomain-hint"
-                          className="w-full bg-slate-100 border border-slate-200 rounded-l-xl px-3 py-2 text-xs font-mono font-bold text-slate-600"
-                        />
-                        <span className="bg-slate-200/80 border border-l-0 border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 rounded-r-xl font-mono">
-                          .voogyo.com
-                        </span>
-                      </div>
-                      <p id="org-subdomain-hint" className="text-[10px] text-slate-400">Set from your workspace code; contact support to change it.</p>
-                    </div>
+                    <p id="org-subdomain-hint" className="text-[10px] text-slate-500">Set from your workspace code; contact support to change it.</p>
                   </div>
 
-                  <div className="border-t border-slate-100 pt-3">
-                    <div className="text-xs font-bold text-slate-800 mb-1">Primary contact</div>
-                    {workspace?.contact_is_workspace_owner && (
-                      <p className="text-[11px] text-slate-500 mb-2">
-                        Showing the workspace owner’s details until you save an organization contact.
-                      </p>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <section aria-labelledby="org-company-contact" className="space-y-3 border-t border-slate-100 pt-4">
+                    <div>
+                      <h4 id="org-company-contact" className="text-xs font-bold text-slate-800">Company contact details</h4>
+                      <p className="text-[11px] text-slate-500">Printed on offer, appointment and exit letters. Use the company’s own inbox and number, not a person’s.</p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label htmlFor="org-contact-name" className="text-[11px] font-medium text-slate-600">Contact person</label>
+                        <label htmlFor="org-company-email" className="text-xs font-bold text-slate-700">Company email <span className="font-normal text-slate-500">(optional)</span></label>
+                        <input
+                          id="org-company-email"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="off"
+                          value={orgProfile.company_email}
+                          onChange={(e) => setOrgProfile({ ...orgProfile, company_email: e.target.value })}
+                          placeholder="hello@company.com"
+                          maxLength={320}
+                          className={inputClass}
+                        />
+                      </div>
+                      <div className="space-y-1 min-w-0">
+                        <span className="text-xs font-bold text-slate-700">Company phone <span className="font-normal text-slate-500">(optional)</span></span>
+                        <PhoneInputWithCountryCode
+                          value={orgProfile.company_phone}
+                          onChange={(val) => setOrgProfile({ ...orgProfile, company_phone: val })}
+                          placeholder="73049 45823"
+                          label="Company phone"
+                          size="sm"
+                        />
+                      </div>
+                      <div className="space-y-1 sm:col-span-2">
+                        <label htmlFor="org-website" className="text-xs font-bold text-slate-700">Website <span className="font-normal text-slate-500">(optional)</span></label>
+                        <div className="relative">
+                          <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="org-website"
+                            type="url"
+                            value={orgProfile.website_url}
+                            onChange={(e) => setOrgProfile({ ...orgProfile, website_url: e.target.value })}
+                            placeholder="https://www.example.com"
+                            className={`${inputClass} pl-9`}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1 sm:col-span-2">
+                        <label htmlFor="org-address" className="text-xs font-bold text-slate-700">Registered office address <span className="font-normal text-slate-500">(optional)</span></label>
+                        <textarea
+                          id="org-address"
+                          value={orgProfile.company_address}
+                          onChange={(e) => setOrgProfile({ ...orgProfile, company_address: e.target.value })}
+                          rows={2}
+                          maxLength={500}
+                          placeholder="Full registered address, used on letters and invoice headers"
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </section>
+
+                  <section aria-labelledby="org-primary-contact" className="space-y-3 border-t border-slate-100 pt-4">
+                    <div>
+                      <h4 id="org-primary-contact" className="text-xs font-bold text-slate-800">Primary contact person</h4>
+                      <p className="text-[11px] text-slate-500">
+                        Who we contact about this workspace. Letters use this email and phone only when the company ones above are empty.
+                        {workspace?.contact_is_workspace_owner && ' Showing the workspace owner’s details until you save a contact.'}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label htmlFor="org-contact-name" className="text-xs font-bold text-slate-700">Contact person</label>
                         <input
                           id="org-contact-name"
                           type="text"
+                          autoComplete="name"
                           value={orgProfile.primary_contact_name}
                           onChange={(e) => setOrgProfile({ ...orgProfile, primary_contact_name: e.target.value })}
                           placeholder="Full name"
@@ -1312,43 +1362,31 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
                           className={inputClass}
                         />
                       </div>
-
                       <div className="space-y-1">
-                        <label htmlFor="org-contact-email" className="text-[11px] font-medium text-slate-600">Contact email</label>
+                        <label htmlFor="org-contact-email" className="text-xs font-bold text-slate-700">Contact email</label>
                         <input
                           id="org-contact-email"
                           type="email"
+                          inputMode="email"
+                          autoComplete="email"
                           value={orgProfile.primary_contact_email}
                           onChange={(e) => setOrgProfile({ ...orgProfile, primary_contact_email: e.target.value })}
-                          placeholder="contact@company.com"
+                          placeholder="name@company.com"
                           className={inputClass}
                         />
                       </div>
-
-                      <div className="space-y-1">
-                        <span className="text-[11px] font-medium text-slate-600">Contact phone</span>
+                      <div className="space-y-1 min-w-0">
+                        <span className="text-xs font-bold text-slate-700">Contact phone</span>
                         <PhoneInputWithCountryCode
                           value={orgProfile.primary_contact_phone}
                           onChange={(val) => setOrgProfile({ ...orgProfile, primary_contact_phone: val })}
+                          label="Contact phone"
                           placeholder="98765 43210"
                           size="sm"
                         />
                       </div>
                     </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label htmlFor="org-address" className="text-xs font-bold text-slate-700">Registered office address <span className="font-normal text-slate-400">(optional)</span></label>
-                    <textarea
-                      id="org-address"
-                      value={orgProfile.company_address}
-                      onChange={(e) => setOrgProfile({ ...orgProfile, company_address: e.target.value })}
-                      rows={2}
-                      maxLength={500}
-                      placeholder="Full registered address, used on invoice headers"
-                      className={inputClass}
-                    />
-                  </div>
+                  </section>
 
                   {canEditOrg && (
                     <div className="flex justify-end pt-2">

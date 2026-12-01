@@ -138,6 +138,14 @@ export class DocumentsController {
     return { success: true, data: await this.letterheads.setArchived(tenantId, id, true, actor), message: 'Letterhead archived' };
   }
 
+  @Delete('letterheads/:id')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('documents.templates.approve')
+  async deleteLetterhead(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id') id: string) {
+    await this.letterheads.remove(tenantId, id, actor);
+    return { success: true, data: null, message: 'Letterhead deleted' };
+  }
+
   @Post('letterheads/:id/restore')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('documents.templates.approve')

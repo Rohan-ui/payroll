@@ -709,14 +709,9 @@ export class OffersService {
     dto: { newStatus?: string; toStatus?: string; status?: string; reason?: string; isOverride?: boolean },
     actor: AuthenticatedTenantUser,
   ) {
-    const offer = await this.lockOffer(this.prisma, tenantId, offerId);
-    const currentStatus = offer.offer_status;
     const targetStatus = dto.newStatus || dto.toStatus || dto.status;
     if (!targetStatus) {
       throw new BadRequestException('Choose a valid offer status.');
-    }
-    if (currentStatus === targetStatus) {
-      return { offer: await this.get(tenantId, offerId, actor), notifications: [] as OnboardingSendOutcome[] };
     }
 
     const isOverride = Boolean(dto.isOverride);
@@ -730,37 +725,85 @@ export class OffersService {
       if (!dto.reason || dto.reason.trim().length < 10) {
         throw new BadRequestException('An override reason of at least 10 characters is required.');
       }
-    } else {
-      const allowedTransitions: Record<string, string[]> = {
-        DRAFT: ['PENDING_APPROVAL', 'APPROVED', 'WITHDRAWN'],
-        PENDING_APPROVAL: ['APPROVED', 'DRAFT', 'WITHDRAWN'],
-        APPROVED: ['SENT', 'WITHDRAWN'],
-        SENT: ['ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN'],
-        ACCEPTED: ['WITHDRAWN'],
-        DECLINED: ['DRAFT', 'WITHDRAWN'],
-        EXPIRED: ['DRAFT', 'WITHDRAWN'],
-        WITHDRAWN: ['DRAFT'],
-      };
-      const allowed = allowedTransitions[currentStatus] || [];
-      if (!allowed.includes(targetStatus)) {
-        throw new BadRequestException(
-          `Invalid status transition: Cannot change status from ${currentStatus} to ${targetStatus}. Permitted next statuses: ${allowed.join(', ') || 'None'}`,
-        );
-      }
-      if (['DECLINED', 'WITHDRAWN'].includes(targetStatus) && !dto.reason?.trim()) {
-        throw new BadRequestException(`A reason is required when transitioning status to ${targetStatus}.`);
-      }
+    } else if (['DECLINED', 'WITHDRAWN'].includes(targetStatus) && !dto.reason?.trim()) {
+      throw new BadRequestException(`A reason is required when transitioning status to ${targetStatus}.`);
     }
 
+    let previousStatus = '';
+    let resolvedOfferId = offerId;
+    let noop = false;
+
     await this.prisma.$transaction(async (tx) => {
+      const offer = await this.lockOffer(tx, tenantId, offerId);
+      const currentStatus = offer.offer_status;
+      previousStatus = currentStatus;
+      resolvedOfferId = offer.id;
+
+      if (currentStatus === targetStatus) {
+        noop = true;
+        return;
+      }
+
+      if (!isOverride) {
+        const allowedTransitions: Record<string, string[]> = {
+          DRAFT: ['PENDING_APPROVAL', 'APPROVED', 'WITHDRAWN'],
+          PENDING_APPROVAL: ['APPROVED', 'DRAFT', 'WITHDRAWN'],
+          APPROVED: ['SENT', 'WITHDRAWN'],
+          SENT: ['ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN'],
+          ACCEPTED: ['WITHDRAWN'],
+          DECLINED: ['DRAFT', 'WITHDRAWN'],
+          EXPIRED: ['DRAFT', 'WITHDRAWN'],
+          WITHDRAWN: ['DRAFT'],
+        };
+        const allowed = allowedTransitions[currentStatus] || [];
+        if (!allowed.includes(targetStatus)) {
+          throw new BadRequestException(
+            `Invalid status transition: Cannot change status from ${currentStatus} to ${targetStatus}. Permitted next statuses: ${allowed.join(', ') || 'None'}`,
+          );
+        }
+      }
+
+      if (!OPEN_STATUSES.includes(currentStatus) && OPEN_STATUSES.includes(targetStatus)) {
+        const otherOpen = await tx.rndtechnosoft_offers.findFirst({
+          where: { tenant_id: tenantId, candidate_id: offer.candidate_id, id: { not: offer.id }, offer_status: { in: OPEN_STATUSES } },
+          select: { offer_code: true },
+        });
+        if (otherOpen) {
+          throw new ConflictException(`${otherOpen.offer_code} is still open for this candidate. Withdraw it before reopening this offer.`);
+        }
+      }
+
+      const now = new Date();
+      // DB check constraint ck_offers_sent_letter requires rendered_body and sent_at for SENT, ACCEPTED, and DECLINED.
+      const needsSentLetter = ['SENT', 'ACCEPTED', 'DECLINED'].includes(targetStatus);
+      let renderedData: {
+        rendered_title?: string;
+        rendered_body?: string;
+        rendered_document?: Prisma.InputJsonValue | typeof Prisma.DbNull;
+      } = {};
+      if (needsSentLetter && offer.rendered_body === null) {
+        const letter = await this.renderLetter(tx, tenantId, offer);
+        renderedData = {
+          rendered_title: letter.title,
+          rendered_body: letter.body,
+          rendered_document: (letter.document ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull,
+        };
+      }
+
       await tx.rndtechnosoft_offers.update({
-        where: { tenant_id_id: { tenant_id: tenantId, id: offerId } },
+        where: { tenant_id_id: { tenant_id: tenantId, id: offer.id } },
         data: {
           offer_status: targetStatus,
-          ...(targetStatus === 'ACCEPTED' ? { responded_at: new Date(), accepted_name: 'Manual Acceptance' } : {}),
+          ...renderedData,
+          ...(needsSentLetter && !offer.sent_at
+            ? { sent_at: now, sent_by_tenant_member_id: offer.sent_by_tenant_member_id ?? actor.tenantMemberId }
+            : {}),
+          ...(targetStatus === 'PENDING_APPROVAL' && !offer.submitted_at ? { submitted_at: now } : {}),
+          ...(targetStatus === 'APPROVED' && !offer.approved_at ? { approved_at: now } : {}),
+          ...(targetStatus === 'ACCEPTED' ? { responded_at: now, accepted_name: offer.accepted_name || 'Manual Acceptance' } : {}),
           ...(targetStatus === 'WITHDRAWN' ? { withdrawn_reason: dto.reason?.trim() ?? null } : {}),
-          ...(targetStatus === 'DECLINED' ? { decline_reason: dto.reason?.trim() ?? null, responded_at: new Date() } : {}),
-          updated_at: new Date(),
+          ...(targetStatus === 'DECLINED' ? { decline_reason: dto.reason?.trim() ?? null, responded_at: now } : {}),
+          updated_at: now,
         },
       });
 
@@ -779,7 +822,7 @@ export class OffersService {
         if (nextDocStatus) {
           await tx.rndtechnosoft_candidate_documents.update({
             where: { tenant_id_id: { tenant_id: tenantId, id: offer.candidate_document_id } },
-            data: { document_status: nextDocStatus, updated_at: new Date(), updated_by_tenant_member_id: actor.tenantMemberId },
+            data: { document_status: nextDocStatus, updated_at: now, updated_by_tenant_member_id: actor.tenantMemberId },
           });
         }
       }
@@ -804,14 +847,18 @@ export class OffersService {
       });
     });
 
+    if (noop) {
+      return { offer: await this.get(tenantId, offerId, actor), notifications: [] as OnboardingSendOutcome[] };
+    }
+
     await this.audit.log({
       tenantId,
       actorUserId: actor.userId,
       actorTenantMemberId: actor.tenantMemberId,
       actionCode: isOverride ? 'ONBOARDING_OFFER_STATUS_OVERRIDDEN' : 'ONBOARDING_OFFER_STATUS_CHANGED',
       entityType: 'OFFER',
-      entityId: offer.id,
-      oldValues: { status: currentStatus },
+      entityId: resolvedOfferId,
+      oldValues: { status: previousStatus },
       newValues: { status: targetStatus, isOverride },
       metadata: { reason: dto.reason?.trim() ?? null },
     });

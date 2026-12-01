@@ -487,4 +487,65 @@ describe('HRMS onboarding offers', () => {
       expect(mailTo(`retry-${SUFFIX}@candidate.test`)).toHaveLength(1);
     });
   });
+
+  describe('status changes and overrides', () => {
+    it('overrides an unsent pending-approval offer to ACCEPTED without violating ck_offers_sent_letter', async () => {
+      const candidate = await selectedCandidate('override-pending');
+      const created = await asA('post', `/onboarding/candidates/${candidate}/offers`, offerInput());
+      expect(created.status).toBe(201);
+      const offerId = created.body.data.id as string;
+
+      expect((await asA('post', `/onboarding/offers/${offerId}/submit`, { approverMemberIds: [approver1.memberId] })).status).toBe(200);
+
+      // Permission, tenant isolation, and validation checks
+      expect((await call('post', `/onboarding/offers/${offerId}/status`, approver1.token, { newStatus: 'ACCEPTED', isOverride: true, reason: 'Manual acceptance recorded' })).status).toBe(403);
+      expect((await asB('post', `/onboarding/offers/${offerId}/status`, { newStatus: 'ACCEPTED', isOverride: true, reason: 'Manual acceptance recorded' })).status).toBe(404);
+      expect((await asA('post', `/onboarding/offers/${offerId}/status`, { newStatus: 'IN_REVIEW', isOverride: true, reason: 'Invalid offer status' })).status).toBe(400);
+      expect((await asA('post', `/onboarding/offers/${offerId}/status`, { newStatus: 'ACCEPTED', isOverride: true, reason: 'short' })).status).toBe(400);
+
+      const overridden = await asA('post', `/onboarding/offers/${offerId}/status`, {
+        newStatus: 'ACCEPTED',
+        isOverride: true,
+        reason: 'Candidate confirmed acceptance on signed copy',
+      });
+      expect(overridden.status).toBe(200);
+      expect(overridden.body.data.offer).toMatchObject({ status: 'ACCEPTED', acceptedName: 'Manual Acceptance' });
+
+      const stored = await prisma.rndtechnosoft_offers.findUniqueOrThrow({ where: { id: offerId } });
+      expect(stored.sent_at).not.toBeNull();
+      expect(stored.rendered_body).not.toBeNull();
+      expect(stored.responded_at).not.toBeNull();
+    });
+
+    it('renders the letter and sets sent_at when overriding a draft directly to DECLINED or transitioning APPROVED to SENT', async () => {
+      const candidate = await selectedCandidate('override-draft');
+      const created = await asA('post', `/onboarding/candidates/${candidate}/offers`, offerInput());
+      expect(created.status).toBe(201);
+      const offerId = created.body.data.id as string;
+
+      // Draft -> DECLINED via override (rendered_body and sent_at were both null)
+      const declined = await asA('post', `/onboarding/offers/${offerId}/status`, {
+        newStatus: 'DECLINED',
+        isOverride: true,
+        reason: 'Candidate declined verbally before dispatch',
+      });
+      expect(declined.status).toBe(200);
+      expect(declined.body.data.offer.status).toBe('DECLINED');
+
+      const storedDeclined = await prisma.rndtechnosoft_offers.findUniqueOrThrow({ where: { id: offerId } });
+      expect(storedDeclined.rendered_body).not.toBeNull();
+      expect(storedDeclined.sent_at).not.toBeNull();
+      expect(storedDeclined.decline_reason).toBe('Candidate declined verbally before dispatch');
+
+      // Reopen to DRAFT -> APPROVED -> SENT via normal status transitions
+      expect((await asA('post', `/onboarding/offers/${offerId}/status`, { newStatus: 'DRAFT' })).status).toBe(200);
+      expect((await asA('post', `/onboarding/offers/${offerId}/status`, { newStatus: 'APPROVED' })).status).toBe(200);
+      const sent = await asA('post', `/onboarding/offers/${offerId}/status`, { newStatus: 'SENT' });
+      expect(sent.status).toBe(200);
+      expect(sent.body.data.offer.status).toBe('SENT');
+      const storedSent = await prisma.rndtechnosoft_offers.findUniqueOrThrow({ where: { id: offerId } });
+      expect(storedSent.sent_at).not.toBeNull();
+      expect(storedSent.rendered_body).not.toBeNull();
+    });
+  });
 });

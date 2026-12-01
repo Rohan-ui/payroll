@@ -413,6 +413,17 @@ export class WithdrawOfferDto {
   reason!: string;
 }
 
+export const OFFER_STATUSES = [
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'SENT',
+  'ACCEPTED',
+  'DECLINED',
+  'EXPIRED',
+  'WITHDRAWN',
+] as const;
+
 export class ListOffersQueryDto {
   @Type(() => Number)
   @IsInt()
@@ -426,7 +437,7 @@ export class ListOffersQueryDto {
   limit = 20;
 
   @IsOptional()
-  @IsIn(['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'SENT', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN'])
+  @IsIn(OFFER_STATUSES as unknown as string[])
   status?: string;
 
   @IsOptional()
@@ -883,6 +894,38 @@ export class ChangeDocumentStatusDto {
     message: 'Invalid document status',
   })
   toStatus?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isOverride?: boolean;
+}
+
+export class ChangeOfferStatusDto {
+  @IsOptional()
+  @IsString()
+  @IsIn(OFFER_STATUSES as unknown as string[], {
+    message: 'Invalid offer status',
+  })
+  newStatus?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(OFFER_STATUSES as unknown as string[], {
+    message: 'Invalid offer status',
+  })
+  toStatus?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(OFFER_STATUSES as unknown as string[], {
+    message: 'Invalid offer status',
+  })
+  status?: string;
 
   @IsOptional()
   @IsString()

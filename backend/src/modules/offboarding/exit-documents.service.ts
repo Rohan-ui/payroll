@@ -54,13 +54,22 @@ export class ExitDocumentsService {
         orderBy: { template_name: 'asc' }, select: { id: true, template_name: true, template_kind: true },
       }),
     ]);
-    const names = await this.memberNames(tenantId, rows.flatMap((r) => [r.created_by_tenant_member_id, r.updated_by_tenant_member_id]));
+    const usedTemplateIds = [...new Set(rows.map((r) => r.template_id).filter((id): id is string => Boolean(id)))];
+    const [names, usedTemplates] = await Promise.all([
+      this.memberNames(tenantId, rows.flatMap((r) => [r.created_by_tenant_member_id, r.updated_by_tenant_member_id])),
+      usedTemplateIds.length
+        ? this.prisma.rndtechnosoft_document_templates.findMany({ where: { tenant_id: tenantId, id: { in: usedTemplateIds } }, select: { id: true, template_name: true } })
+        : Promise.resolve([]),
+    ]);
+    const templateNames = new Map(usedTemplates.map((t) => [t.id, t.template_name]));
     return {
       documents: rows.map((r) => ({
         id: r.id, type: r.document_type as ExitDocumentType, label: LABELS[r.document_type as ExitDocumentType], title: r.rendered_title ?? r.document_title,
         status: r.document_status === 'DRAFT' ? 'DRAFT' : 'ISSUED', version: r.version_number,
         generatedBy: names.get(r.updated_by_tenant_member_id ?? r.created_by_tenant_member_id ?? '') ?? null, generatedAt: r.updated_at.toISOString(),
         missing: missingKeys(r.rendered_document as unknown as DocNode | null),
+        // Which template the current version was made from; null means the standard wording.
+        templateId: r.template_id, templateName: r.template_id ? templateNames.get(r.template_id) ?? null : null,
       })),
       templates: templates.map((t) => ({ id: t.id, name: t.template_name, kind: t.template_kind, usableFor: t.template_kind === 'OFFBOARDING_LETTER' ? ['EXPERIENCE_LETTER', 'RELIEVING_LETTER'] : [t.template_kind] })),
       types: EXIT_DOCUMENT_TYPES.map((type) => ({ type, label: LABELS[type] })),
@@ -88,7 +97,9 @@ export class ExitDocumentsService {
     if (existing && existing.document_status !== 'DRAFT') throw new ConflictException(`The ${LABELS[input.documentType].toLowerCase()} has been issued, so it can’t be regenerated.`);
     const id = existing?.id ?? randomUUID();
     const version = (existing?.version_number ?? 0) + 1;
-    const layout = { letterhead_id: built.letterheadId, ...built.layout };
+    // Without a template's own letterhead, documents print on the workspace's default one.
+    const letterheadId = built.letterheadId ?? (await this.prisma.rndtechnosoft_letterheads.findFirst({ where: { tenant_id: tenantId, is_default: true, is_archived: false }, select: { id: true } }))?.id ?? null;
+    const layout = { letterhead_id: letterheadId, ...built.layout };
     try {
       await this.prisma.$transaction(async (tx) => {
         const content = {
@@ -258,7 +269,7 @@ export class ExitDocumentsService {
   /** Everything an exit letter can say, from the employee's records; never from a candidate's. */
   private async values(tenantId: string, s: SeparationRow, actor: Actor): Promise<Record<string, string>> {
     const e = s.rndtechnosoft_employees;
-    const [employment, first, tenant, signatory] = await Promise.all([
+    const [employment, first, tenant, signatory, managerLine, settingsRow, addresses] = await Promise.all([
       this.prisma.rndtechnosoft_employee_employments.findFirst({
         where: { tenant_id: tenantId, employee_id: e.id, effective_from: { lte: s.last_working_date } }, orderBy: { effective_from: 'desc' },
         select: {
@@ -269,7 +280,27 @@ export class ExitDocumentsService {
       this.prisma.rndtechnosoft_employee_employments.findFirst({ where: { tenant_id: tenantId, employee_id: e.id }, orderBy: { joining_date: 'asc' }, select: { joining_date: true } }),
       this.prisma.rndtechnosoft_tenants.findFirst({ where: { id: tenantId }, select: { display_name: true, legal_name: true } }),
       this.memberNames(tenantId, [actor.tenantMemberId]),
+      // The primary manager they reported to while still working, even if the line was closed at exit.
+      this.prisma.rndtechnosoft_employee_reporting_lines.findFirst({
+        where: { tenant_id: tenantId, employee_id: e.id, relationship_type: 'PRIMARY', line_status: 'ACTIVE', effective_from: { lte: s.last_working_date } },
+        orderBy: { effective_from: 'desc' },
+        select: { rndtechnosoft_employees_rndtechnosoft_employee_reporting_lines_tenant_id_manager_employee_idTorndtechnosoft_employees: { select: { first_name: true, last_name: true, preferred_name: true } } },
+      }),
+      this.prisma.rndtechnosoft_tenant_settings.findUnique({ where: { tenant_id: tenantId }, select: { settings: true } }),
+      this.prisma.rndtechnosoft_employee_addresses.findMany({
+        where: { tenant_id: tenantId, employee_id: e.id }, orderBy: [{ is_primary: 'desc' }, { updated_at: 'desc' }],
+        select: { address_type: true, address_line_1: true, address_line_2: true, city: true, state_region: true, postal_code: true },
+      }),
     ]);
+    // Company details come from Settings → Organization, as on candidate letters.
+    const settings = asRecord(settingsRow?.settings);
+    const profile = asRecord(settings.profile);
+    const profileText = (key: string) => (typeof profile[key] === 'string' ? (profile[key] as string).trim() : '');
+    const address = addresses.find((a) => a.address_type === 'CURRENT') ?? addresses[0];
+    const addressText = address ? [address.address_line_1, address.address_line_2, address.city, address.state_region, address.postal_code].filter((x) => x && x.trim()).join(', ') : '';
+    const phone = e.work_mobile || e.personal_mobile || '';
+    const manager = managerLine?.rndtechnosoft_employees_rndtechnosoft_employee_reporting_lines_tenant_id_manager_employee_idTorndtechnosoft_employees;
+    const email = e.work_email || e.personal_email || '';
     const name = `${e.preferred_name || e.first_name} ${e.last_name ?? ''}`.trim();
     const joined = first?.joining_date ?? e.hire_date;
     const lastDay = isoDate(s.last_working_date);
@@ -280,13 +311,17 @@ export class ExitDocumentsService {
       designation: employment?.rndtechnosoft_designations?.designation_name ?? '', job_title: employment?.rndtechnosoft_designations?.designation_name ?? '',
       department: employment?.rndtechnosoft_departments?.department_name ?? '', employment_type: employment?.rndtechnosoft_employment_types?.employment_type_name ?? '',
       work_location: employment?.rndtechnosoft_branches?.branch_name ?? '',
+      email, candidate_email: email, phone, candidate_phone: phone, address: addressText, candidate_address: addressText,
+      reporting_manager: manager ? `${manager.preferred_name || manager.first_name} ${manager.last_name ?? ''}`.trim() : '',
       joining_date: joined ? formatLetterDate(joined) : '',
       last_working_date: formatLetterDate(s.last_working_date), notice_date: formatLetterDate(s.notice_date),
       separation_type: SEPARATION_WORDS[s.separation_type] ?? s.separation_type.toLowerCase(),
       exit_reference: `${e.employee_code}/EXIT/${lastDay.slice(0, 4)}`,
       employment_duration: service ? [service.years && plural(service.years, 'year'), plural(service.months, 'month')].filter(Boolean).join(' ') : '',
       signatory_name: signatory.get(actor.tenantMemberId) ?? '',
-      company_name: tenant?.display_name || tenant?.legal_name || '',
+      company_name: profileText('company_name') || tenant?.display_name || tenant?.legal_name || '',
+      company_address: profileText('company_address'), company_phone: profileText('company_phone') || profileText('primary_contact_phone'),
+      company_email: profileText('company_email') || profileText('primary_contact_email'), company_website: profileText('website_url'),
       today: formatLetterDate(new Date()), date: formatLetterDate(new Date()), current_date: formatLetterDate(new Date()),
     };
     return values;
@@ -299,7 +334,7 @@ export class ExitDocumentsService {
       where: { tenant_id: tenantId, id },
       select: {
         id: true, employee_id: true, separation_type: true, separation_status: true, notice_date: true, last_working_date: true,
-        rndtechnosoft_employees: { select: { id: true, employee_code: true, first_name: true, last_name: true, preferred_name: true, hire_date: true, user_id: true } },
+        rndtechnosoft_employees: { select: { id: true, employee_code: true, first_name: true, last_name: true, preferred_name: true, hire_date: true, user_id: true, work_email: true, personal_email: true, work_mobile: true, personal_mobile: true } },
       },
     });
     if (!row) throw new NotFoundException('Exit not found.');
@@ -349,3 +384,5 @@ export function missingKeys(doc: DocNode | null): string[] {
   walk(doc);
   return [...missing];
 }
+
+const asRecord = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});

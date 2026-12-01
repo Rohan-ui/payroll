@@ -46,6 +46,7 @@ import {
   UpdateDocumentTypeDto,
   UploadFileMetaDto,
   ChangeDocumentStatusDto,
+  ChangeOfferStatusDto,
   CreateEmailTemplateDto,
   UpdateEmailTemplateDto,
   SendCandidateDocumentEmailDto,
@@ -331,7 +332,7 @@ export class OnboardingController {
     @CurrentTenant() tenantId: string,
     @CurrentUser() actor: AuthenticatedTenantUser,
     @Param('id') id: string,
-    @Body() body: ChangeDocumentStatusDto,
+    @Body() body: ChangeOfferStatusDto,
   ) {
     return { success: true, data: await this.offers.changeStatus(tenantId, id, body, actor), message: 'Offer status updated' };
   }

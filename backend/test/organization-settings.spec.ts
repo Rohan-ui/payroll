@@ -59,6 +59,8 @@ describe('Organization settings and tenant access control', () => {
     primary_contact_email: 'contact@northwind.example',
     primary_contact_phone: '+91 9800000001',
     company_address: '1 North Road, Mumbai',
+    company_email: 'hello@northwind.example',
+    company_phone: '+91 2240000000',
     currency: 'INR',
     timezone: 'Asia/Kolkata',
   };
@@ -273,6 +275,8 @@ describe('Organization settings and tenant access control', () => {
         id: tenantA,
         company_name: PROFILE_A.company_name,
         primary_contact_email: PROFILE_A.primary_contact_email,
+        company_email: PROFILE_A.company_email,
+        company_phone: PROFILE_A.company_phone,
         tax_gstin: PROFILE_A.tax_gstin,
         contact_is_workspace_owner: false,
       });
@@ -304,10 +308,13 @@ describe('Organization settings and tenant access control', () => {
           primary_contact_email: 'office@southgate.example',
           primary_contact_phone: '',
           company_address: '',
+          company_email: 'Hello@Southgate.example',
+          company_phone: '+44 2070000000',
         });
 
       expect(response.status).toBe(200);
       expect(response.body.data.company_name).toBe('Southgate Advisory LLP');
+      expect(response.body.data).toMatchObject({ company_email: 'hello@southgate.example', company_phone: '+44 2070000000' });
 
       const [b, a] = await Promise.all([
         prisma.rndtechnosoft_tenants.findUnique({ where: { id: tenantB } }),
@@ -325,6 +332,11 @@ describe('Organization settings and tenant access control', () => {
         .send({ company_name: 'X', currency: 'RUPEES', timezone: 'Mars/Base', primary_contact_email: 'nope' });
 
       expect(response.status).toBe(400);
+      const badCompanyEmail = await api()
+        .put(`${API}/tenant/settings/profile`)
+        .set(as(adminB))
+        .send({ company_name: 'Southgate Advisory LLP', currency: 'USD', timezone: 'Europe/London', company_email: 'not-an-email' });
+      expect(badCompanyEmail.status).toBe(400);
     });
 
     it('does not return the settings document from /tenant/current', async () => {

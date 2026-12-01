@@ -339,8 +339,8 @@ export class CandidateLetterDocumentsService {
       special_terms: offer?.special_terms || null,
       company_name: companyName,
       company_address: profileText('company_address'),
-      company_phone: profileText('primary_contact_phone'),
-      company_email: profileText('primary_contact_email'),
+      company_phone: profileText('company_phone') ?? profileText('primary_contact_phone'),
+      company_email: profileText('company_email') ?? profileText('primary_contact_email'),
       company_website: profileText('website_url'),
       signatory_name: profileText('primary_contact_name'),
       signatory_designation: null,
@@ -1015,17 +1015,26 @@ export class CandidateLetterDocumentsService {
         });
         if (linkedOffer) {
           const newOfferStatus = this.mapDocStatusToOfferStatus(targetStatus);
+          const needsSentLetter = ['SENT', 'ACCEPTED', 'DECLINED'].includes(newOfferStatus);
+          const now = new Date();
           await tx.rndtechnosoft_offers.update({
             where: { tenant_id_id: { tenant_id: tenantId, id: linkedOffer.id } },
             data: {
               offer_status: newOfferStatus,
-              updated_at: new Date(),
-              ...(newOfferStatus === 'SENT' && !linkedOffer.sent_at
-                ? { sent_at: new Date(), sent_by_tenant_member_id: actor.tenantMemberId }
+              updated_at: now,
+              ...(needsSentLetter && !linkedOffer.sent_at
+                ? { sent_at: now, sent_by_tenant_member_id: linkedOffer.sent_by_tenant_member_id ?? actor.tenantMemberId }
+                : {}),
+              ...(needsSentLetter && linkedOffer.rendered_body === null
+                ? {
+                    rendered_title: doc.rendered_title || doc.document_title,
+                    rendered_body: doc.rendered_body || 'Offer of employment',
+                    rendered_document: (doc.rendered_document ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull,
+                  }
                 : {}),
               ...(newOfferStatus === 'ACCEPTED' && !linkedOffer.responded_at
                 ? {
-                    responded_at: new Date(),
+                    responded_at: now,
                     accepted_name:
                       linkedOffer.accepted_name ??
                       (await tx.rndtechnosoft_candidates.findFirst({
@@ -1035,8 +1044,11 @@ export class CandidateLetterDocumentsService {
                       'Candidate',
                   }
                 : {}),
-              ...(newOfferStatus === 'DECLINED' && dto.reason
-                ? { decline_reason: dto.reason }
+              ...(newOfferStatus === 'DECLINED'
+                ? {
+                    ...(dto.reason ? { decline_reason: dto.reason } : {}),
+                    ...(!linkedOffer.responded_at ? { responded_at: now } : {}),
+                  }
                 : {}),
               ...(newOfferStatus === 'WITHDRAWN' && dto.reason
                 ? { withdrawn_reason: dto.reason }
@@ -2602,6 +2614,7 @@ export class CandidateLetterDocumentsService {
 
     if (linkedOffer) {
       const newOfferStatus = doc.documentStatus ? this.mapDocStatusToOfferStatus(doc.documentStatus) : linkedOffer.offer_status;
+      const needsSentLetter = ['SENT', 'ACCEPTED', 'DECLINED'].includes(newOfferStatus);
       await tx.rndtechnosoft_offers.update({
         where: { tenant_id_id: { tenant_id: tenantId, id: linkedOffer.id } },
         data: {
@@ -2610,8 +2623,8 @@ export class CandidateLetterDocumentsService {
           rendered_document: doc.renderedDocument as Prisma.InputJsonValue,
           offer_status: newOfferStatus,
           updated_at: new Date(),
-          ...(newOfferStatus === 'SENT' && !linkedOffer.sent_at
-            ? { sent_at: new Date(), sent_by_tenant_member_id: actor.tenantMemberId }
+          ...(needsSentLetter && !linkedOffer.sent_at
+            ? { sent_at: new Date(), sent_by_tenant_member_id: linkedOffer.sent_by_tenant_member_id ?? actor.tenantMemberId }
             : {}),
           ...(newOfferStatus === 'ACCEPTED' && !linkedOffer.responded_at
             ? { responded_at: new Date() }

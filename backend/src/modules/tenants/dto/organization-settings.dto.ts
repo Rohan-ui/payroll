@@ -92,6 +92,18 @@ export class UpdateOrganizationProfileDto {
   @IsString()
   @MaxLength(500)
   company_address?: string;
+
+  /** The company's own inbox (e.g. hello@…), printed on letters; not a person's. */
+  @trim()
+  @ValidateIf(isFilled)
+  @IsEmail({}, { message: 'Enter a valid company email address.' })
+  @MaxLength(320)
+  company_email?: string;
+
+  @trim()
+  @ValidateIf(isFilled)
+  @Matches(PHONE_PATTERN, { message: PHONE_MESSAGE })
+  company_phone?: string;
 }
 
 export class SaveSmtpSettingsDto {

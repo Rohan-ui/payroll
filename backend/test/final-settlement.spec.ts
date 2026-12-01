@@ -144,6 +144,7 @@ describe('Full and final settlement', () => {
       await prisma.rndtechnosoft_candidate_documents.deleteMany({ where: exitDocs });
       await prisma.rndtechnosoft_document_template_versions.deleteMany({ where: scope });
       await prisma.rndtechnosoft_document_templates.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_letterheads.deleteMany({ where: scope });
       await prisma.rndtechnosoft_final_settlement_lines.deleteMany({ where: scope });
       await prisma.rndtechnosoft_final_settlements.updateMany({ where: scope, data: { revised_from_settlement_id: null } });
       await prisma.rndtechnosoft_final_settlements.deleteMany({ where: scope });
@@ -175,6 +176,8 @@ describe('Full and final settlement', () => {
       await prisma.rndtechnosoft_payroll_policy_scopes.deleteMany({ where: scope });
       await prisma.rndtechnosoft_payroll_policy_versions.deleteMany({ where: scope });
       await prisma.rndtechnosoft_payroll_policies.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_employee_reporting_lines.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_employee_addresses.deleteMany({ where: scope });
       await prisma.rndtechnosoft_employee_employments.deleteMany({ where: scope });
       await prisma.rndtechnosoft_employees.deleteMany({ where: scope });
       await prisma.rndtechnosoft_departments.deleteMany({ where: scope });
@@ -335,12 +338,24 @@ describe('Full and final settlement', () => {
       const withTemplate = (documentType: string) => call('post', `/offboarding/separations/${ids.exit}/documents`, 'Owner', { documentType, templateId });
       expect((await withTemplate('EXPERIENCE_LETTER')).status).toBe(400);
 
-      await prisma.rndtechnosoft_document_template_versions.updateMany({ where: { tenant_id: A, template_id: templateId }, data: { version_status: 'APPROVED', approved_at: new Date(), body_document: words('Company exit letter for {{employee_name}}.') } });
+      // The email and manager on the employee's record reach the letter.
+      const manager = randomUUID();
+      await prisma.rndtechnosoft_employees.create({ data: { id: manager, tenant_id: A, employee_code: `M-${SUFFIX}`, first_name: 'Meera', last_name: 'Shah', hire_date: new Date('2015-01-01') } });
+      await prisma.rndtechnosoft_employee_reporting_lines.create({ data: { id: randomUUID(), tenant_id: A, employee_id: ids.leaver, manager_employee_id: manager, effective_from: new Date('2019-01-01') } });
+      await prisma.rndtechnosoft_employees.update({ where: { id: ids.leaver }, data: { work_email: 'leaver@work.example', work_mobile: '+91 90000 00001' } });
+      await prisma.rndtechnosoft_employee_addresses.create({ data: { id: randomUUID(), tenant_id: A, employee_id: ids.leaver, address_type: 'CURRENT', address_line_1: '12 MG Road', city: 'Pune', country_code: 'IN', is_primary: true } });
+      const settings = await prisma.rndtechnosoft_tenant_settings.findFirst({ where: { tenant_id: A } });
+      const profile = { profile: { primary_contact_email: 'hr@company.example' } };
+      if (settings) await prisma.rndtechnosoft_tenant_settings.update({ where: { id: settings.id }, data: { settings: { ...(settings.settings as object), ...profile } } });
+      else await prisma.rndtechnosoft_tenant_settings.create({ data: { id: randomUUID(), tenant_id: A, settings: profile } });
+      await prisma.rndtechnosoft_document_template_versions.updateMany({ where: { tenant_id: A, template_id: templateId }, data: { version_status: 'APPROVED', approved_at: new Date(), body_document: words('Company exit letter for {{employee_name}} ({{email}}, {{phone}}, {{address}}), reporting to {{reporting_manager}}. Questions: {{company_email}}.') } });
       const listed = (await docs()).templates.find((t: { id: string }) => t.id === templateId);
       expect(listed.usableFor).toEqual(['EXPERIENCE_LETTER', 'RELIEVING_LETTER']);
       const made = doc((await withTemplate('EXPERIENCE_LETTER')).body.data, 'EXPERIENCE_LETTER');
       const row = await prisma.rndtechnosoft_candidate_documents.findUniqueOrThrow({ where: { id: made.id } });
-      expect(row.rendered_body).toContain('Company exit letter for');
+      expect(row.rendered_body).toContain('Company exit letter for Leaver (leaver@work.example, +91 90000 00001, 12 MG Road, Pune), reporting to Meera Shah. Questions: hr@company.example.');
+      expect(made.missing).toEqual([]);
+      expect(doc(await docs(), 'EXPERIENCE_LETTER')).toMatchObject({ templateId, templateName: 'Company exit letter' });
       expect(row.template_id).toBe(templateId);
     });
 
@@ -372,9 +387,13 @@ describe('Full and final settlement', () => {
         expect((await call('put', `/offboarding/separations/${ids.exit}/checklist/${item.id}`, 'Owner', { status: 'CLEARED' })).status).toBe(200);
       }
       expect((await call('post', `/offboarding/separations/${ids.exit}/complete`, 'Owner')).status).toBe(200);
+      const letterheadId = randomUUID();
+      await prisma.rndtechnosoft_letterheads.create({ data: { id: letterheadId, tenant_id: A, letterhead_name: 'Official', company_name: 'Acme', logo_position: 'LEFT', header_height_mm: 30, footer_height_mm: 15, is_default: true } });
       const relieving = doc((await generate('RELIEVING_LETTER')).body.data, 'RELIEVING_LETTER');
       const row = await prisma.rndtechnosoft_candidate_documents.findUniqueOrThrow({ where: { id: relieving.id } });
       expect(row.rendered_body).toContain('your resignation notified on 11 August 2025');
+      // Standard wording prints on the workspace's default letterhead.
+      expect(row.letterhead_id).toBe(letterheadId);
       const issued = await call('post', `/offboarding/separations/${ids.exit}/documents/${relieving.id}/issue`, 'Owner');
       expect(issued.status).toBe(200);
       expect(doc(issued.body.data, 'RELIEVING_LETTER').status).toBe('ISSUED');
