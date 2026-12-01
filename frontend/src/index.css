@@ -195,6 +195,11 @@ body.public-page {
 ::-webkit-scrollbar-thumb:hover {
   background: #00B8A8;
 }
+/* Firefox ignores the ::-webkit rules above; the same thin teal thumb on a clear track. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #96E5DD transparent;
+}
 
 /* ── Sidebar scrollbar styling (clean, completely hidden) ── */
 .sidebar-scroll {

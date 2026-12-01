@@ -1128,7 +1128,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
             </div>
           </div>
           {canManage && (
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => setShowEmailTemplatesModal(true)}
@@ -1178,12 +1178,12 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                 className="rounded-xl border border-slate-200 p-4 dark:border-[#2B293E] space-y-3"
               >
                 {/* Top Row: Title, Status, Version, and Primary Actions */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
                     <FileText className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100" title={doc.documentTitle}>
+                        <h3 className="break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {doc.documentTitle}
                         </h3>
                         <Badge variant={STATUS_VARIANTS[doc.documentStatus] || 'neutral'} size="sm">
@@ -1209,7 +1209,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                   </div>
 
                   {/* Primary Quick Actions & Action Menu */}
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-center">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0 whitespace-nowrap xl:self-center">
                     <button
                       type="button"
                       onClick={() => previewPdf(doc.id, doc.documentTitle)}

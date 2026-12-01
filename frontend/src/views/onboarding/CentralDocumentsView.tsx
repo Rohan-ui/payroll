@@ -327,10 +327,10 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
             <thead className="bg-slate-50 dark:bg-[#1E1D2D] text-xs uppercase tracking-wide text-slate-500 border-b border-slate-200 dark:border-[#2B293E]">
               <tr>
                 <th scope="col" className="px-4 py-3 font-semibold">Document Title</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Candidate / Employee</th>
+                <th scope="col" className="px-4 py-3 font-semibold hidden sm:table-cell">Candidate / Employee</th>
                 <th scope="col" className="px-4 py-3 font-semibold hidden md:table-cell">Template</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Version</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                <th scope="col" className="px-4 py-3 font-semibold hidden sm:table-cell">Version</th>
+                <th scope="col" className="px-4 py-3 font-semibold hidden sm:table-cell">Status</th>
                 <th scope="col" className="px-4 py-3 font-semibold hidden lg:table-cell">Email Delivery</th>
                 <th scope="col" className="px-4 py-3 font-semibold hidden xl:table-cell">Updated</th>
                 <th scope="col" className="px-4 py-3 font-semibold text-right">Actions</th>
@@ -343,12 +343,19 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
                     <span className="font-semibold text-slate-900 dark:text-slate-100 block">
                       {row.documentTitle}
                     </span>
-                    <span className="inline-block mt-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 rounded border border-teal-200 dark:border-teal-800">
-                      {row.typeLabel || row.documentType.replace(/_/g, ' ')}
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-block whitespace-nowrap text-xs font-medium text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 rounded border border-teal-200 dark:border-teal-800">
+                        {row.typeLabel || row.documentType.replace(/_/g, ' ')}
+                      </span>
+                      {/* On phones the candidate and status columns are hidden, so they show here. */}
+                      {row.candidate && <span className="w-full text-xs text-slate-600 dark:text-slate-400 sm:hidden">{row.candidate.name}</span>}
+                      <span className="sm:hidden">
+                        <Badge variant={STATUS_VARIANTS[row.documentStatus] || 'neutral'} size="sm">{row.documentStatus.replace(/_/g, ' ')}</Badge>
+                      </span>
                     </span>
                   </td>
 
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 hidden sm:table-cell">
                     {row.candidate ? (
                       <div>
                         <button
@@ -371,7 +378,7 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
                     {row.template?.name || '—'}
                   </td>
 
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 hidden sm:table-cell">
                     <button
                       type="button"
                       onClick={() =>
@@ -389,7 +396,7 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
                     </button>
                   </td>
 
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 hidden sm:table-cell whitespace-nowrap">
                     <Badge variant={STATUS_VARIANTS[row.documentStatus] || 'neutral'} size="sm">
                       {row.documentStatus.replace(/_/g, ' ')}
                     </Badge>

@@ -113,10 +113,10 @@ export const ExitsTab: React.FC = () => {
               <thead className="bg-slate-50 dark:bg-white/5">
                 <tr>
                   <th scope="col" className={thClass}>Employee</th>
-                  <th scope="col" className={thClass}>Type</th>
-                  <th scope="col" className={thClass}>Notice given</th>
+                  <th scope="col" className={`${thClass} hidden md:table-cell`}>Type</th>
+                  <th scope="col" className={`${thClass} hidden md:table-cell`}>Notice given</th>
                   <th scope="col" className={thClass}>Last working day</th>
-                  <th scope="col" className={thClass}>Checklist</th>
+                  <th scope="col" className={`${thClass} hidden sm:table-cell`}>Checklist</th>
                   <th scope="col" className={thClass}>Status</th>
                 </tr>
               </thead>
@@ -128,11 +128,13 @@ export const ExitsTab: React.FC = () => {
                         {r.employee.name}
                       </button>
                       <p className="text-xs text-slate-500">{[r.employee.code, r.employee.department].filter(Boolean).join(' · ')}</p>
+                      {/* Phones hide the type and checklist columns, so they show under the name. */}
+                      <p className="text-xs text-slate-500 md:hidden">{EXIT_TYPE[r.type]}{r.checklist.total ? <span className="sm:hidden"> · checklist {r.checklist.done} of {r.checklist.total}</span> : null}</p>
                     </td>
-                    <td className={tdClass}>{EXIT_TYPE[r.type]}{r.isSelfService && <span className="block text-xs text-slate-500">From the employee</span>}</td>
-                    <td className={`${tdClass} whitespace-nowrap`}>{day(r.noticeDate)}</td>
+                    <td className={`${tdClass} hidden md:table-cell`}>{EXIT_TYPE[r.type]}{r.isSelfService && <span className="block text-xs text-slate-500">From the employee</span>}</td>
+                    <td className={`${tdClass} hidden md:table-cell whitespace-nowrap`}>{day(r.noticeDate)}</td>
                     <td className={`${tdClass} whitespace-nowrap`}>{day(r.lastWorkingDate)}</td>
-                    <td className={`${tdClass} whitespace-nowrap`}>{r.checklist.total ? `${r.checklist.done} of ${r.checklist.total}` : '—'}</td>
+                    <td className={`${tdClass} hidden sm:table-cell whitespace-nowrap`}>{r.checklist.total ? `${r.checklist.done} of ${r.checklist.total}` : '—'}</td>
                     <td className={tdClass}><Badge size="sm" variant={EXIT_STATUS[r.status].variant}>{EXIT_STATUS[r.status].label}</Badge></td>
                   </tr>
                 ))}

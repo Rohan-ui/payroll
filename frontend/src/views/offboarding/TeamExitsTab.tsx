@@ -1,3 +1,4 @@
+import { formatDateTime } from '../onboarding/onboarding-format';
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -225,7 +226,7 @@ const TeamExitDetailView: React.FC<{ id: string; onBack: () => void }> = ({ id, 
             <textarea id={`${formId}-feedback`} className={fieldClass} rows={4} maxLength={4000} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit" loading={savingFeedback} disabled={savingFeedback || feedback.trim().length < 3 || feedback.trim() === exit.managerFeedback?.text}>{exit.managerFeedback ? 'Update feedback' : 'Save feedback'}</Button>
-              {exit.managerFeedback?.at && <span className="text-xs text-slate-500">Saved {new Date(exit.managerFeedback.at).toLocaleString()}</span>}
+              {exit.managerFeedback?.at && <span className="text-xs text-slate-500">Saved {formatDateTime(exit.managerFeedback.at)}</span>}
             </div>
           </form>
         </section>
@@ -240,7 +241,7 @@ const TeamExitDetailView: React.FC<{ id: string; onBack: () => void }> = ({ id, 
             <ol className="mt-3 space-y-3">
               {exit.comments.map((c) => (
                 <li key={c.id} className="rounded-lg bg-slate-50 p-3 dark:bg-white/5">
-                  <p className="text-xs text-slate-500"><span className="font-semibold">{KIND_LABEL[c.kind]}</span> · {c.isMine ? 'You' : c.author} · {new Date(c.createdAt).toLocaleString()}</p>
+                  <p className="text-xs text-slate-500"><span className="font-semibold">{KIND_LABEL[c.kind]}</span> · {c.isMine ? 'You' : c.author} · {formatDateTime(c.createdAt)}</p>
                   <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-800 dark:text-slate-200">{c.body}</p>
                 </li>
               ))}

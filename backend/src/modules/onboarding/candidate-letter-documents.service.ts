@@ -2485,9 +2485,11 @@ export class CandidateLetterDocumentsService {
       statusCounts[g.document_status] = g._count._all;
     }
 
-    const typeCounts: Record<string, number> = {};
+    // ALL is every type together, so the "All documents" tab never shows 0 beside a full list.
+    const typeCounts: Record<string, number> = { ALL: 0 };
     for (const g of typeGroups) {
       typeCounts[g.document_type] = g._count._all;
+      typeCounts.ALL += g._count._all;
     }
 
     return {

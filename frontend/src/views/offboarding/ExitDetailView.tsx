@@ -1,3 +1,4 @@
+import { formatDateTime } from '../onboarding/onboarding-format';
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -245,7 +246,7 @@ export const ExitDetailView: React.FC<{ id: string; onBack: () => void; onChange
           <ol className="mt-3 space-y-3">
             {exit.managerComments.map((c) => (
               <li key={c.id} className="rounded-lg bg-slate-50 p-3 dark:bg-white/5">
-                <p className="text-xs text-slate-500"><span className="font-semibold">{c.kind === 'HANDOVER' ? 'Handover note' : 'Comment'}</span>{c.author ? ` · ${c.author}` : ''} · {new Date(c.createdAt).toLocaleString()}</p>
+                <p className="text-xs text-slate-500"><span className="font-semibold">{c.kind === 'HANDOVER' ? 'Handover note' : 'Comment'}</span>{c.author ? ` · ${c.author}` : ''} · {formatDateTime(c.createdAt)}</p>
                 <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-800 dark:text-slate-200">{c.body}</p>
               </li>
             ))}

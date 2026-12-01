@@ -1,3 +1,4 @@
+import { formatDateTime } from '../onboarding/onboarding-format';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Badge } from '../../components/ui/Badge';
 import { offboardingApi, NOTIFICATION_EVENTS, type ExitNotification } from '../../api/offboarding.api';
@@ -40,7 +41,7 @@ export const ExitEmailsPanel: React.FC<{ separationId: string; refreshKey?: unkn
               <div className="min-w-0">
                 <p className="text-sm text-slate-800 dark:text-slate-200">{NOTIFICATION_EVENTS[n.event] ?? n.event} <span className="break-all text-slate-500">→ {n.recipient}</span></p>
                 <p className="text-xs text-slate-500">
-                  {new Date(n.sentAt ?? n.updatedAt).toLocaleString()}{n.attempts > 1 ? ` · tried ${n.attempts} times` : ''}
+                  {formatDateTime(n.sentAt ?? n.updatedAt)}{n.attempts > 1 ? ` · tried ${n.attempts} times` : ''}
                 </p>
                 {n.error && <p className="break-words text-xs text-amber-800 dark:text-amber-300">{n.error}</p>}
               </div>

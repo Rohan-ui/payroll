@@ -250,7 +250,7 @@ describe('Multi-File & Slotted Document Verification in CandidateDocuments', () 
     expect(container.textContent).toContain('Aadhaar Card');
     expect(container.textContent).toContain('Front Side');
     expect(container.textContent).toContain('Back Side');
-    expect(container.textContent).toContain('Parts uploaded (2 of 2)');
+    expect(container.textContent).toContain('2 of 2 parts uploaded');
     expect(byAria('Verify Aadhaar Card Front Side')).not.toBeNull();
     expect(byAria('Verify Aadhaar Card Back Side')).not.toBeNull();
     expect(button('Verify all')).toBeDefined();
