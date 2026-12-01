@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import 'reflect-metadata';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -26,6 +27,9 @@ describe('Candidate Letter Documents System', () => {
   let tenantId = '';
   let harshitCandidateId = '';
   let actor: AuthenticatedTenantUser;
+  let approver: AuthenticatedTenantUser;
+  const mailed: { to: string; templateCode: string; subject: string }[] = [];
+  let permissionsOf: (memberId: string) => string[] = () => ['onboarding.candidates.override'];
   let testTemplateId: string;
   let createdDocId: string;
 
@@ -37,7 +41,7 @@ describe('Candidate Letter Documents System', () => {
 
     // Find an active tenant member to act as the actor
     const member = await prisma.rndtechnosoft_tenant_members.findFirst({
-      where: { tenant_id: tenantId, membership_status: 'ACTIVE' },
+      where: { tenant_id: tenantId, id: fixture.memberId },
       include: { rndtechnosoft_users: true },
     });
     if (!member) throw new Error('Active tenant member not found.');
@@ -52,6 +56,7 @@ describe('Candidate Letter Documents System', () => {
       roles: ['ADMIN'],
       mustChangePassword: false,
     };
+    approver = { ...actor, userId: fixture.approverUserId, tenantMemberId: fixture.approverMemberId, email: (await prisma.rndtechnosoft_users.findUniqueOrThrow({ where: { id: fixture.approverUserId } })).email, displayName: 'Letters Approver' };
 
     audit = new AuditService(prisma as any);
     pdf = new DocumentPdfService();
@@ -60,7 +65,7 @@ describe('Candidate Letter Documents System', () => {
     templates = new TemplatesService(prisma as any, audit, letterheads, pdf);
 
     const mockMailer = {
-      send: async (opts: any) => ({
+      send: async (opts: any) => (mailed.push(opts), {
         recipient: opts.to,
         status: 'SENT',
         duplicate: false,
@@ -71,7 +76,7 @@ describe('Candidate Letter Documents System', () => {
 
     const mockAccess = {
       assertHoldsAll: async () => undefined,
-      getMemberPermissions: async () => ['onboarding.candidates.override'],
+      getMemberPermissions: async (_tenantId: string, memberId: string) => permissionsOf(memberId),
     };
 
     service = new CandidateLetterDocumentsService(
@@ -242,7 +247,6 @@ describe('Candidate Letter Documents System', () => {
         documentTitle: 'Harshit Dhodi - Appointment Letter',
         documentType: generated.documentType,
         document: editedDoc as any,
-        documentStatus: 'DRAFT',
       },
       actor,
     );
@@ -354,65 +358,57 @@ describe('Candidate Letter Documents System', () => {
     ).rejects.toThrow();
   });
 
-  it('Requirement 2: status management enforces valid transitions and audit history', async () => {
-    // Current status is DRAFT -> transition to IN_REVIEW
-    const res1 = await service.changeStatus(
-      tenantId,
-      harshitCandidateId,
-      createdDocId,
-      { toStatus: 'IN_REVIEW', reason: 'Review requested by HR' },
-      actor,
-    );
-    expect(res1.currentStatus).toBe('IN_REVIEW');
+  it('Requirement 2: a letter is submitted, then approved or rejected by someone else, with history', async () => {
+    const change = (toStatus: string, by: AuthenticatedTenantUser, reason?: string) =>
+      service.changeStatus(tenantId, harshitCandidateId, createdDocId, { toStatus, reason }, by);
 
-    // IN_REVIEW -> APPROVED
-    const res2 = await service.changeStatus(
-      tenantId,
-      harshitCandidateId,
-      createdDocId,
-      { toStatus: 'APPROVED', reason: 'Approved by hiring manager' },
-      actor,
-    );
-    expect(res2.currentStatus).toBe('APPROVED');
+    // A draft can't skip approval.
+    await expect(change('APPROVED', actor)).rejects.toThrow(/Invalid status transition/);
+    expect((await change('IN_REVIEW', actor, 'Please review')).currentStatus).toBe('IN_REVIEW');
 
-    // Attempt invalid transition directly from APPROVED to DRAFT (forbidden)
-    await expect(
-      service.changeStatus(
-        tenantId,
-        harshitCandidateId,
-        createdDocId,
-        { toStatus: 'DRAFT' },
-        actor,
-      ),
-    ).rejects.toThrow();
+    // Whoever submitted it can't approve it.
+    await expect(change('APPROVED', actor)).rejects.toThrow(/someone else has to approve/);
+    // Rejecting takes a reason.
+    await expect(change('REJECTED', approver)).rejects.toThrow(/reason is required/);
+    expect((await change('REJECTED', approver, 'Salary expectations mismatch')).currentStatus).toBe('REJECTED');
 
-    // Transition to REJECTED requires a reason
-    await expect(
-      service.changeStatus(
-        tenantId,
-        harshitCandidateId,
-        createdDocId,
-        { toStatus: 'REJECTED' }, // no reason
-        actor,
-      ),
-    ).rejects.toThrow();
-
-    // Transition to REJECTED with reason succeeds
-    const res3 = await service.changeStatus(
-      tenantId,
-      harshitCandidateId,
-      createdDocId,
-      { toStatus: 'REJECTED', reason: 'Salary expectations mismatch' },
-      actor,
-    );
-    expect(res3.currentStatus).toBe('REJECTED');
-
-    // Verify status audit history
     const history = await service.getStatusHistory(tenantId, harshitCandidateId, createdDocId);
-    expect(history.length).toBeGreaterThanOrEqual(3);
-    const latest = history[0];
-    expect(latest.toStatus).toBe('REJECTED');
-    expect(latest.reason).toBe('Salary expectations mismatch');
+    expect(history.map((h: { toStatus: string }) => h.toStatus).slice(0, 2)).toEqual(['REJECTED', 'IN_REVIEW']);
+    expect(history[0].reason).toBe('Salary expectations mismatch');
+  });
+
+  it('Requirement 2b: editing an approved letter sends it back for approval; a sent letter is withdrawn before it is edited', async () => {
+    const extra = await prisma.rndtechnosoft_candidate_documents.findFirstOrThrow({ where: { tenant_id: tenantId, candidate_id: harshitCandidateId, document_type: 'NDA' } });
+    const change = (toStatus: string, by: AuthenticatedTenantUser) => service.changeStatus(tenantId, harshitCandidateId, extra.id, { toStatus }, by);
+    const edit = (text: string) =>
+      service.updateDocument(tenantId, harshitCandidateId, extra.id, { documentTitle: extra.document_title, document: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } }, actor);
+
+    // Not approved yet: it can't be emailed.
+    await expect(service.sendEmail(tenantId, harshitCandidateId, extra.id, { recipientEmail: 'harshit@rndtechnosoft.com', subject: 'NDA', bodyHtml: '<p>NDA</p>' } as any, actor)).rejects.toThrow(/Submit this letter for approval/);
+
+    permissionsOf = () => ['onboarding.offers.approve', 'onboarding.documents.manage'];
+    mailed.length = 0;
+    await change('IN_REVIEW', actor);
+    // Approvers are told, and see it in their list; whoever submitted it does not.
+    expect(mailed.map((m) => [m.templateCode, m.to])).toEqual([['LETTER_APPROVAL_REQUEST', approver.email]]);
+    expect((await service.lettersAwaitingApprovalBy(tenantId, fixture.approverMemberId)).map((l: { id: string }) => l.id)).toContain(extra.id);
+    expect((await service.lettersAwaitingApprovalBy(tenantId, fixture.memberId)).map((l: { id: string }) => l.id)).not.toContain(extra.id);
+    permissionsOf = () => ['onboarding.view'];
+    expect(await service.lettersAwaitingApprovalBy(tenantId, fixture.approverMemberId)).toEqual([]);
+
+    mailed.length = 0;
+    await change('APPROVED', approver);
+    // The submitter hears it was approved; it leaves the approver's list.
+    expect(mailed.map((m) => [m.templateCode, m.to])).toEqual([['LETTER_APPROVAL_OUTCOME', actor.email]]);
+    expect(mailed[0].subject).toMatch(/^Letter approved/);
+    permissionsOf = () => ['onboarding.offers.approve', 'onboarding.documents.manage'];
+    expect((await service.lettersAwaitingApprovalBy(tenantId, fixture.approverMemberId)).map((l: { id: string }) => l.id)).not.toContain(extra.id);
+    expect((await edit('A changed clause')).documentStatus).toBe('DRAFT');
+
+    await change('IN_REVIEW', actor);
+    await change('APPROVED', approver);
+    await change('SENT', actor);
+    await expect(edit('Another change')).rejects.toThrow(/Withdraw it first/);
   });
 
   it('Requirement 3: non-destructive version restoration creates a new version', async () => {
@@ -461,20 +457,9 @@ describe('Candidate Letter Documents System', () => {
 
   it('Requirement 4: sending email attaches PDF snapshot and records delivery audit', async () => {
     // Put document into APPROVED status so sending is permitted
-    await service.changeStatus(
-      tenantId,
-      harshitCandidateId,
-      createdDocId,
-      { toStatus: 'DRAFT', reason: 'Reset for sending test' },
-      actor,
-    );
-    await service.changeStatus(
-      tenantId,
-      harshitCandidateId,
-      createdDocId,
-      { toStatus: 'APPROVED', reason: 'Approved for sending' },
-      actor,
-    );
+    await service.changeStatus(tenantId, harshitCandidateId, createdDocId, { toStatus: 'DRAFT', reason: 'Reset for sending test' }, actor);
+    await service.changeStatus(tenantId, harshitCandidateId, createdDocId, { toStatus: 'IN_REVIEW' }, actor);
+    await service.changeStatus(tenantId, harshitCandidateId, createdDocId, { toStatus: 'APPROVED', reason: 'Approved for sending' }, approver);
 
     const emailTemplates = await service.listEmailTemplates(tenantId);
     const tpl = emailTemplates[0];
@@ -551,6 +536,61 @@ describe('Candidate Letter Documents System', () => {
     const offer504 = offers.find((o) => o.offer_code === 'OFR-2026-504320');
     expect(offer504).toBeDefined();
     expect(offer504?.offer_status).toBe('EXPIRED');
+  });
+
+  it('installs the standard offer, appointment and NDA letters once, with their variables filled from the latest offer and changeable', async () => {
+    const first = await service.installStandardTemplates(tenantId, actor);
+    expect(first.created.length + first.skipped.length).toBe(3);
+    const again = await service.installStandardTemplates(tenantId, actor);
+    expect(again).toEqual({ created: [], skipped: ['Offer Letter', 'Letter of Appointment', 'Employee NDA'] });
+
+    // The latest offer's pay lines become the Annexure A figures.
+    const latest = await prisma.rndtechnosoft_offers.findFirstOrThrow({ where: { tenant_id: tenantId, candidate_id: harshitCandidateId }, orderBy: { created_at: 'desc' } });
+    await prisma.rndtechnosoft_offers.update({ where: { id: latest.id }, data: { work_location: 'Vapi', probation_months: 6 } });
+    await prisma.rndtechnosoft_offer_components.createMany({
+      data: [['Basic Salary', '156000'], ['House Rent Allowance', '58320'], ['Employer PF', '18720'], ['Professional Tax', '2400']].map(([label, amount], i) => ({
+        id: randomUUID(), tenant_id: tenantId, offer_id: latest.id, component_label: label, annual_amount: amount, sort_order: i,
+      })),
+    });
+
+    const offerTemplate = await prisma.rndtechnosoft_document_templates.findFirstOrThrow({ where: { tenant_id: tenantId, template_kind: 'OFFER_LETTER', template_name: 'Offer Letter' } });
+    const info = await service.getCandidatePlaceholders(tenantId, harshitCandidateId, offerTemplate.id);
+    const field = (key: string) => info.templateFields?.find((f) => f.key === key)?.value;
+    expect(field('first_name')).toBe('Harshit');
+    expect(field('basic_salary')).toBe('13,000');
+    expect(field('hra')).toBe('4,860');
+    expect(field('pf_employer')).toBe('1,560');
+    expect(field('pt')).toBe('200');
+    expect(field('probation_period')).toBe('6 months');
+    expect(field('work_location')).toBe('Vapi');
+    // Nothing provides the notice period: it is offered empty, never guessed.
+    expect(field('notice_period')).toBe('');
+    await expect(service.getCandidatePlaceholders(tenantId, harshitCandidateId, randomUUID())).rejects.toThrow('Document template not found.');
+
+    // Changed values win; unknown keys, non-text and prototype keys are ignored.
+    const generated = await service.generateDocument(tenantId, harshitCandidateId, {
+      templateId: offerTemplate.id,
+      customValues: JSON.parse('{"notice_period":"2 months","signatory_name":"Ravi Shah","__proto__":"x","nope":"y","designation":5}'),
+    });
+    const text = JSON.stringify(generated.document);
+    expect(text).toContain('2 months');
+    expect(text).toContain('Ravi Shah');
+    expect(text).toContain('13,000');
+    expect(text).not.toMatch(/\{\{/);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    await expect(service.generateDocument(tenantId, harshitCandidateId, { templateId: offerTemplate.id, customValues: { special_terms: 'x'.repeat(2001) } })).rejects.toThrow(/too long/);
+
+    for (const name of ['Letter of Appointment', 'Employee NDA']) {
+      const tpl = await prisma.rndtechnosoft_document_templates.findFirstOrThrow({ where: { tenant_id: tenantId, template_name: name } });
+      const doc = await service.generateDocument(tenantId, harshitCandidateId, { templateId: tpl.id });
+      expect(JSON.stringify(doc.document)).toContain('Harshit');
+    }
+  });
+
+  it('refuses to add the standard letters without permission to manage templates', async () => {
+    const denying = { assertHoldsAll: async () => { throw new ForbiddenException('no'); } };
+    const strict = new CandidateLetterDocumentsService(prisma as any, audit, denying as any, templates, pdf, docx, letterheads, {} as any);
+    await expect(strict.installStandardTemplates(tenantId, actor)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('Tenant Isolation: cannot read or update candidate document from another tenant', async () => {

@@ -817,11 +817,6 @@ export class SaveCandidateDocumentDto {
   document!: Record<string, unknown>;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(24)
-  documentStatus?: string;
-
-  @IsOptional()
   @ValidateNested()
   @Type(() => CandidateDocumentLayoutDto)
   layout?: CandidateDocumentLayoutDto;
@@ -845,11 +840,6 @@ export class UpdateCandidateDocumentDto {
 
   @IsObject()
   document!: Record<string, unknown>;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(24)
-  documentStatus?: string;
 
   @IsOptional()
   @ValidateNested()

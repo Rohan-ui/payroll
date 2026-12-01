@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InterviewListItem } from '../../../api/onboarding.api';
 import { periodDays, stageOf } from './interview-utils';
 import { layoutDay } from './WeekTimeGrid';
+import { summarise } from './InterviewFeedback';
 
 const listInterviews = vi.fn();
 vi.mock('../../../api/onboarding.api', async (importOriginal) => ({
@@ -44,6 +45,17 @@ describe('interview stages and periods', () => {
   });
 });
 
+describe('feedback summary', () => {
+  const entry = (rating: number | null, recommendation: 'STRONG_YES' | 'YES' | 'NO' | 'STRONG_NO' | null) =>
+    ({ memberId: String(Math.random()), name: 'X', rating, recommendation, notes: null, submittedAt: rating ? '2026-11-30T10:00:00Z' : null });
+  it('averages only given feedback, to one decimal, and counts each recommendation', () => {
+    expect(summarise([entry(5, 'STRONG_YES'), entry(4, 'YES'), entry(4, 'YES'), entry(null, null)])).toEqual({
+      given: 3, total: 4, average: 4.3, tally: [['STRONG_YES', 1], ['YES', 2]],
+    });
+    expect(summarise([entry(null, null)])).toEqual({ given: 0, total: 1, average: null, tally: [] });
+  });
+});
+
 describe('week time grid layout', () => {
   const at = (h: number, m = 0) => new Date(2026, 10, 30, h, m).getTime();
   it('puts overlapping interviews side by side and gives the rest the full width', () => {
@@ -79,7 +91,12 @@ describe('InterviewsView', () => {
     const now = Date.now();
     listInterviews.mockReset().mockResolvedValue([
       interview('1', 'Asha Upcoming', now + 2 * HOUR),
-      interview('2', 'Bala Waiting', now - 2 * HOUR),
+      interview('2', 'Bala Waiting', now - 2 * HOUR, {
+        panel: [
+          { memberId: 'm1', name: 'Ravi', feedbackSubmitted: true, rating: 4, recommendation: 'STRONG_YES', notes: 'Clear on GST returns.\nGood attitude.', submittedAt: new Date(now - HOUR).toISOString() },
+          { memberId: 'm2', name: 'Asha HR', feedbackSubmitted: false },
+        ],
+      }),
       interview('3', 'Chitra Cancelled', now + 3 * HOUR, { status: 'CANCELLED' }),
     ]);
     container = document.createElement('div');
@@ -112,6 +129,25 @@ describe('InterviewsView', () => {
 
     act(() => button('Bala Waiting').click());
     expect(onOpen).toHaveBeenCalledWith('c-2');
+  });
+
+  it('shows each interviewer’s feedback in the list, summarised and in full', async () => {
+    await act(async () => root.render(<InterviewsView onOpenCandidate={() => undefined} />));
+    await settle();
+    act(() => button('List').click());
+    const bala = [...container.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('Bala Waiting')) as HTMLElement;
+    expect(bala.textContent).toContain('1/2 given');
+    expect(bala.textContent).toContain('4.0');
+    expect(bala.textContent).toContain('Strong yes × 1');
+    const toggle = [...bala.querySelectorAll('button')].find((b) => b.textContent?.startsWith('View feedback')) as HTMLButtonElement;
+    act(() => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const panel = container.querySelector('[aria-label="Interview feedback"]') as HTMLElement;
+    expect(panel.textContent).toContain('Feedback · 1 of 2 interviewers');
+    expect(panel.textContent).toContain('Clear on GST returns.');
+    expect(panel.textContent).toContain('Asha HR');
+    expect(panel.textContent).toContain('Awaiting feedback');
+    expect(panel.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('4 out of 5');
   });
 
   it('asks the server for a whole month when the month period is picked', async () => {

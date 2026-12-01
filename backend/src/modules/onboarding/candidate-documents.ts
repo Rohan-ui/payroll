@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { CandidateStatus } from './onboarding-workflow';
 
 /**
@@ -287,6 +288,8 @@ export const LINK_DAYS = 30;
 
 /** Statuses in which documents are being collected; their state moves the candidate between them. */
 export const COLLECTING_STATUSES: readonly CandidateStatus[] = ['OFFER_ACCEPTED', 'DOCUMENT_COLLECTION', 'VERIFICATION', 'READY_TO_JOIN'];
+/** Statuses in which the candidate may be sent, open and use the upload link: from selection on. The stage only moves with the documents once the offer is accepted (COLLECTING_STATUSES). */
+export const UPLOAD_LINK_STATUSES: readonly CandidateStatus[] = ['SELECTED', 'OFFER_SENT', ...COLLECTING_STATUSES];
 /** Statuses in which nothing more is collected: the process has ended for the candidate. */
 export const DOCUMENTS_CLOSED: readonly CandidateStatus[] = ['REJECTED', 'OFFER_DECLINED', 'JOINED', 'WITHDRAWN'];
 
@@ -462,4 +465,31 @@ export function documentStage(
     return 'VERIFICATION';
   }
   return 'READY_TO_JOIN';
+}
+
+/**
+ * Where the candidate's required documents put them (collection, verification
+ * or ready to join), or null when nothing is asked for. Read inside the caller's
+ * transaction, so a stage change and the documents it is based on agree.
+ */
+export async function documentStageOf(tx: Prisma.TransactionClient, tenantId: string, candidateId: string) {
+  const requests = await tx.rndtechnosoft_candidate_document_requests.findMany({
+    where: { tenant_id: tenantId, candidate_id: candidateId },
+    select: {
+      is_required: true,
+      min_files: true,
+      max_files: true,
+      slots: true,
+      requires_front_back: true,
+      rndtechnosoft_candidate_document_files: { select: { id: true, version_number: true, review_status: true, slot_name: true, replaced_file_id: true } },
+    },
+  });
+  return documentStage(
+    requests.map((r) => ({
+      isRequired: r.is_required,
+      state: requestState(r.rndtechnosoft_candidate_document_files, {
+        minFiles: r.min_files, maxFiles: r.max_files, slots: r.slots as string[] | null, requiresFrontBack: r.requires_front_back,
+      }),
+    })),
+  );
 }

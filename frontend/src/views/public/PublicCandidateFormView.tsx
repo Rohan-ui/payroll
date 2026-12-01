@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Briefcase, Check, CheckCircle2, FileText, GraduationCap, HeartPulse, Lock, MapPin, MessageSquare, Plus, Trash2, Upload, User, Users } from 'lucide-react';
+import { AlertTriangle, Briefcase, Check, CheckCircle2, FileText, GraduationCap, HeartPulse, Languages, Lock, MapPin, MessageSquare, Plus, ShieldCheck, Trash2, Upload, User, Users } from 'lucide-react';
 import { SearchSelect } from '../../components/ui/SearchSelect';
-import type { FormAddress, FormEducation, FormExperience, FormReference } from '../../api/onboarding.api';
+import type { EducationLevel, FormAddress, FormLanguage, FormReference } from '../../api/onboarding.api';
 import {
   FormLinkError,
   publicCandidateFormApi,
@@ -14,25 +14,46 @@ import { COUNTRY_CODES } from '../../lib/countryCodes';
 const field = 'w-full min-h-[2.75rem] rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition-colors hover:border-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/30 aria-[invalid=true]:border-red-500 aria-[invalid=true]:bg-red-50/40';
 const label = 'mb-1.5 block text-sm font-medium text-slate-700';
 const COUNTRIES = [...new Map(COUNTRY_CODES.map((c) => [c.iso, c.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-const MAX_EDUCATION = 10;
 const MAX_EXPERIENCE = 15;
 const MAX_REFERENCES = 5;
+const MAX_LANGUAGES = 10;
+const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
+
+/** The rows of the walk-in form's education table, in its order. */
+const EDUCATION_ROWS: { level: EducationLevel; label: string }[] = [
+  { level: 'TENTH', label: '10th' },
+  { level: 'TWELFTH', label: '12th' },
+  { level: 'GRADUATION', label: 'Graduation' },
+  { level: 'POST_GRADUATION', label: 'Post graduation' },
+  { level: 'OTHER', label: 'Any other' },
+];
+const levelLabel = (level: EducationLevel) => EDUCATION_ROWS.find((r) => r.level === level)?.label ?? 'Diploma';
+
+interface EducationRow { level: EducationLevel; qualification: string; institution: string; university: string; studyMode: '' | 'REGULAR' | 'PART_TIME'; passed: string; attempts: string; score: string }
+interface JobRow { from: string; to: string; isCurrent: boolean; companyName: string; designation: string; leavingReason: string }
+type YesNo = boolean | null;
 
 const emptyAddress = (): FormAddress => ({ addressLine1: '', addressLine2: '', city: '', stateRegion: '', postalCode: '', countryCode: 'IN' });
-const emptyEducation = (): FormEducation => ({ qualification: '', institution: '', university: '', passingYear: null, score: '' });
-const emptyExperience = (): FormExperience => ({ companyName: '', designation: '', startDate: '', endDate: '', isCurrent: false, lastSalary: '', responsibilities: '' });
+const emptyEducationRow = (level: EducationLevel): EducationRow => ({ level, qualification: '', institution: '', university: '', studyMode: '', passed: '', attempts: '', score: '' });
+const emptyJob = (isCurrent = false): JobRow => ({ from: '', to: '', isCurrent, companyName: '', designation: '', leavingReason: '' });
 const emptyReference = (): FormReference => ({ name: '', relationship: '', companyName: '', phone: '', email: '' });
+const isFilledEducation = (r: EducationRow) => Boolean(r.qualification.trim() || r.institution.trim() || r.university.trim() || r.passed || r.attempts || r.score.trim());
+const isFilledJob = (j: JobRow) => Boolean(j.companyName.trim() || j.designation.trim() || j.from || j.to || j.leavingReason.trim());
 
 /** Optional text is sent only when filled in. */
 const opt = (value: string | null | undefined) => (value && value.trim() ? value.trim() : undefined);
 const cleanAddress = (a: FormAddress): FormAddress => ({
   addressLine1: a.addressLine1.trim(), addressLine2: opt(a.addressLine2), city: a.city.trim(), stateRegion: opt(a.stateRegion), postalCode: opt(a.postalCode), countryCode: a.countryCode,
 });
+/** "2019-07" from a stored "2019-07-01". */
+const month = (date: string | null | undefined) => (date ? date.slice(0, 7) : '');
+const formDate = () => new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /**
- * The candidate's information form, opened from their emailed link without
- * signing in. It is filled in from any earlier answers, checked here for
- * clear messages, checked again by the server, and submitted once.
+ * The candidate's information form, laid out as the walk-in interview
+ * application form, opened from their emailed link without signing in. It is
+ * filled in from any earlier answers, checked here for clear messages, checked
+ * again by the server, and submitted once.
  */
 export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) => {
   const ids = useId();
@@ -45,13 +66,24 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
   const formRef = useRef<HTMLFormElement>(null);
   const [showErrors, setShowErrors] = useState(false);
 
-  const [personal, setPersonal] = useState({ fullName: '', dateOfBirth: '', genderCode: '', phone: '', alternatePhone: '' });
+  const [personal, setPersonal] = useState({
+    fullName: '', dateOfBirth: '', genderCode: '', maritalStatus: '', nativePlace: '', currentLocation: '', phone: '', whatsappPhone: '', alternatePhone: '',
+  });
+  const [whatsappSame, setWhatsappSame] = useState(false);
   const [current, setCurrent] = useState<FormAddress>(emptyAddress);
   const [hasPermanent, setHasPermanent] = useState(false);
   const [permanent, setPermanent] = useState<FormAddress>(emptyAddress);
-  const [education, setEducation] = useState<FormEducation[]>([emptyEducation()]);
-  const [experience, setExperience] = useState<FormExperience[]>([]);
-  const [work, setWork] = useState({ totalExperienceYears: '', expectedSalary: '', noticePeriodDays: '', lastWorkingDate: '', skills: '' });
+  const [declarations, setDeclarations] = useState<Record<'hasMajorIllness' | 'isSmoker' | 'isAlcoholConsumer' | 'isDifferentlyAbled' | 'hasPoliceRecord', YesNo>>({
+    hasMajorIllness: null, isSmoker: null, isAlcoholConsumer: null, isDifferentlyAbled: null, hasPoliceRecord: null,
+  });
+  const [languages, setLanguages] = useState<FormLanguage[]>([{ name: 'English' }, { name: 'Hindi' }]);
+  const [education, setEducation] = useState<EducationRow[]>(EDUCATION_ROWS.map((r) => emptyEducationRow(r.level)));
+  const [academic, setAcademic] = useState<{ hasGap: YesNo; backlogs: string }>({ hasGap: null, backlogs: '' });
+  const [jobs, setJobs] = useState<JobRow[]>([emptyJob(true)]);
+  const [work, setWork] = useState({
+    reportsToDesignation: '', reportsToName: '', directReportsCount: '', totalExperienceYears: '', currentFixedSalary: '', currentVariablePay: '',
+    currentTotalSalary: '', expectedSalary: '', noticePeriodDays: '', lastWorkingDate: '', skills: '', careerGapDetails: '',
+  });
   const [emergency, setEmergency] = useState({ name: '', relationship: '', phone: '' });
   const [references, setReferences] = useState<FormReference[]>([]);
   const [additional, setAdditional] = useState('');
@@ -68,14 +100,40 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
       .then((loaded) => {
         setForm(loaded);
         const d = loaded.details;
-        setPersonal({ fullName: d.fullName, dateOfBirth: d.dateOfBirth ?? '', genderCode: d.genderCode ?? '', phone: d.phone ?? '', alternatePhone: d.alternatePhone ?? '' });
+        setPersonal({
+          fullName: d.fullName, dateOfBirth: d.dateOfBirth ?? '', genderCode: d.genderCode ?? '', maritalStatus: d.maritalStatus ?? '', nativePlace: d.nativePlace ?? '',
+          currentLocation: d.currentLocation ?? '', phone: d.phone ?? '', whatsappPhone: d.whatsappPhone ?? '', alternatePhone: d.alternatePhone ?? '',
+        });
+        setWhatsappSame(Boolean(d.whatsappPhone && d.phone && d.whatsappPhone === d.phone));
         if (d.currentAddress) setCurrent({ ...emptyAddress(), ...d.currentAddress });
         if (d.permanentAddress) { setHasPermanent(true); setPermanent({ ...emptyAddress(), ...d.permanentAddress }); }
-        if (d.education.length) setEducation(d.education);
-        setExperience(d.experience);
+        setDeclarations({
+          hasMajorIllness: d.hasMajorIllness ?? null, isSmoker: d.isSmoker ?? null, isAlcoholConsumer: d.isAlcoholConsumer ?? null,
+          isDifferentlyAbled: d.isDifferentlyAbled ?? null, hasPoliceRecord: d.hasPoliceRecord ?? null,
+        });
+        if (d.languages?.length) setLanguages(d.languages);
+        // Earlier answers go to their own row; ones without a level (older forms) fill "Any other" rows.
+        if (d.education.length) {
+          const rows = EDUCATION_ROWS.map((r) => emptyEducationRow(r.level));
+          for (const e of d.education) {
+            const row: EducationRow = {
+              level: e.level ?? 'OTHER', qualification: e.qualification, institution: e.institution, university: e.university ?? '', studyMode: e.studyMode ?? '',
+              passed: e.passingYear ? `${e.passingYear}-${String(e.passingMonth ?? 1).padStart(2, '0')}` : '', attempts: e.attempts?.toString() ?? '', score: e.score ?? '',
+            };
+            const slot = rows.findIndex((r) => r.level === row.level && !isFilledEducation(r));
+            if (slot >= 0) rows[slot] = row; else rows.push({ ...row, level: 'OTHER' });
+          }
+          setEducation(rows);
+        }
+        setAcademic({ hasGap: d.hasAcademicGap ?? null, backlogs: d.backlogCount?.toString() ?? '' });
+        if (d.experience.length) {
+          setJobs(d.experience.map((x) => ({ from: month(x.startDate), to: month(x.endDate), isCurrent: Boolean(x.isCurrent), companyName: x.companyName, designation: x.designation, leavingReason: x.leavingReason ?? '' })));
+        }
         setWork({
-          totalExperienceYears: d.totalExperienceYears ?? '', expectedSalary: d.expectedSalary ?? '',
-          noticePeriodDays: d.noticePeriodDays?.toString() ?? '', lastWorkingDate: d.lastWorkingDate ?? '', skills: d.skills ?? '',
+          reportsToDesignation: d.reportsToDesignation ?? '', reportsToName: d.reportsToName ?? '', directReportsCount: d.directReportsCount?.toString() ?? '',
+          totalExperienceYears: d.totalExperienceYears ?? '', currentFixedSalary: d.currentFixedSalary ?? '', currentVariablePay: d.currentVariablePay ?? '',
+          currentTotalSalary: d.currentTotalSalary ?? '', expectedSalary: d.expectedSalary ?? '', noticePeriodDays: d.noticePeriodDays?.toString() ?? '',
+          lastWorkingDate: d.lastWorkingDate ?? '', skills: d.skills ?? '', careerGapDetails: d.careerGapDetails ?? '',
         });
         setEmergency({ name: d.emergencyContactName ?? '', relationship: d.emergencyContactRelationship ?? '', phone: d.emergencyContactPhone ?? '' });
         setReferences(d.references);
@@ -85,6 +143,10 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
     return () => meta.remove();
   }, [token]);
 
+  const filledEducation = education.filter(isFilledEducation);
+  const filledJobs = jobs.filter(isFilledJob);
+  const amounts = [work.currentFixedSalary, work.currentVariablePay, work.currentTotalSalary, work.expectedSalary].filter((v) => v.trim());
+
   /** The first problem, in the order the form reads, so the candidate can fix it. */
   const problem = (): string | null => {
     if (personal.fullName.trim().length < 2) return 'Enter your full name.';
@@ -92,9 +154,13 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
     if (!personal.phone.trim()) return 'Enter your mobile number.';
     if (!current.addressLine1.trim() || !current.city.trim()) return 'Enter your current address and city.';
     if (hasPermanent && (!permanent.addressLine1.trim() || !permanent.city.trim())) return 'Enter your permanent address and city, or untick the separate permanent address.';
-    if (education.some((e) => !e.qualification.trim() || !e.institution.trim())) return 'Each education entry needs a qualification and an institution.';
-    if (experience.some((x) => !x.companyName.trim() || !x.designation.trim())) return 'Each job needs a company and a designation.';
-    if (experience.some((x) => !x.isCurrent && x.startDate && x.endDate && x.endDate < x.startDate)) return 'A job’s end date is before its start date.';
+    if (languages.some((l) => !l.name.trim() && (l.canSpeak || l.canRead || l.canWrite))) return 'Name each language you add.';
+    if (filledEducation.length === 0) return 'Fill in at least one row of your education.';
+    if (filledEducation.some((e) => !e.institution.trim())) return 'Each education row you fill needs the school or college.';
+    if (academic.backlogs && !/^\d{1,2}$/.test(academic.backlogs)) return 'Enter the number of backlogs as a whole number.';
+    if (amounts.some((v) => !AMOUNT.test(v.trim()))) return 'Enter salaries as numbers like 540000, without commas.';
+    if (filledJobs.some((x) => !x.companyName.trim() || !x.designation.trim())) return 'Each job needs a company and a designation.';
+    if (filledJobs.some((x) => !x.isCurrent && x.from && x.to && x.to < x.from)) return 'A job’s end date is before its start date.';
     if (!emergency.name.trim() || !emergency.phone.trim()) return 'Enter an emergency contact’s name and phone number.';
     if (references.some((r) => !r.name.trim() || (!r.phone?.trim() && !r.email?.trim()))) return 'Each reference needs a name and a phone number or email.';
     if (!confirmed) return 'Confirm that your details are correct.';
@@ -119,24 +185,52 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
     inFlight.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
+    const yesNo = (value: YesNo) => (value === null ? undefined : value);
     const body: CandidateFormSubmission = {
       fullName: personal.fullName.trim(),
       dateOfBirth: personal.dateOfBirth,
       genderCode: opt(personal.genderCode),
+      maritalStatus: opt(personal.maritalStatus),
+      nativePlace: opt(personal.nativePlace),
+      currentLocation: opt(personal.currentLocation),
       phone: personal.phone.trim(),
+      whatsappPhone: whatsappSame ? personal.phone.trim() : opt(personal.whatsappPhone),
       alternatePhone: opt(personal.alternatePhone),
       currentAddress: cleanAddress(current),
       permanentAddress: hasPermanent ? cleanAddress(permanent) : undefined,
-      education: education.map((e) => ({ qualification: e.qualification.trim(), institution: e.institution.trim(), university: opt(e.university), passingYear: e.passingYear || undefined, score: opt(e.score) })),
-      experience: experience.map((x) => ({
-        companyName: x.companyName.trim(), designation: x.designation.trim(), startDate: opt(x.startDate), endDate: x.isCurrent ? undefined : opt(x.endDate),
-        isCurrent: Boolean(x.isCurrent), lastSalary: opt(x.lastSalary), responsibilities: opt(x.responsibilities),
+      hasMajorIllness: yesNo(declarations.hasMajorIllness),
+      isSmoker: yesNo(declarations.isSmoker),
+      isAlcoholConsumer: yesNo(declarations.isAlcoholConsumer),
+      isDifferentlyAbled: yesNo(declarations.isDifferentlyAbled),
+      hasPoliceRecord: yesNo(declarations.hasPoliceRecord),
+      languages: languages
+        .filter((l) => l.name.trim() && (l.canSpeak || l.canRead || l.canWrite))
+        .map((l) => ({ name: l.name.trim(), canSpeak: Boolean(l.canSpeak), canRead: Boolean(l.canRead), canWrite: Boolean(l.canWrite) })),
+      education: filledEducation.map((e) => {
+        const [year, mon] = e.passed ? e.passed.split('-').map(Number) : [];
+        return {
+          qualification: e.qualification.trim() || levelLabel(e.level), institution: e.institution.trim(), university: opt(e.university), score: opt(e.score),
+          level: e.level, studyMode: e.studyMode || undefined, passingYear: year || undefined, passingMonth: mon || undefined, attempts: e.attempts ? Number(e.attempts) : undefined,
+        };
+      }),
+      hasAcademicGap: yesNo(academic.hasGap),
+      backlogCount: academic.backlogs ? Number(academic.backlogs) : undefined,
+      experience: filledJobs.map((x) => ({
+        companyName: x.companyName.trim(), designation: x.designation.trim(), startDate: x.from ? `${x.from}-01` : undefined,
+        endDate: x.isCurrent || !x.to ? undefined : `${x.to}-01`, isCurrent: x.isCurrent, leavingReason: opt(x.leavingReason),
       })),
+      reportsToDesignation: opt(work.reportsToDesignation),
+      reportsToName: opt(work.reportsToName),
+      directReportsCount: work.directReportsCount ? Number(work.directReportsCount) : undefined,
       totalExperienceYears: opt(work.totalExperienceYears),
+      currentFixedSalary: opt(work.currentFixedSalary),
+      currentVariablePay: opt(work.currentVariablePay),
+      currentTotalSalary: opt(work.currentTotalSalary),
       expectedSalary: opt(work.expectedSalary),
       noticePeriodDays: work.noticePeriodDays ? Number(work.noticePeriodDays) : undefined,
       lastWorkingDate: opt(work.lastWorkingDate),
       skills: opt(work.skills),
+      careerGapDetails: opt(work.careerGapDetails),
       emergencyContactName: emergency.name.trim(),
       emergencyContactRelationship: opt(emergency.relationship),
       emergencyContactPhone: emergency.phone.trim(),
@@ -194,14 +288,16 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
   const expires = new Date(form.linkExpiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
   const done = {
     personal: Boolean(personal.fullName.trim() && personal.dateOfBirth && personal.phone.trim() && current.addressLine1.trim() && current.city.trim()),
-    education: education.every((e) => e.qualification.trim() && e.institution.trim()),
-    work: experience.every((x) => x.companyName.trim() && x.designation.trim()),
+    declarations: Object.values(declarations).every((v) => v !== null),
+    education: filledEducation.length > 0 && filledEducation.every((e) => e.institution.trim()),
+    work: filledJobs.every((x) => x.companyName.trim() && x.designation.trim()),
     emergency: Boolean(emergency.name.trim() && emergency.phone.trim()),
     references: references.every((r) => r.name.trim() && (r.phone?.trim() || r.email?.trim())),
     documents: (form.documents ?? []).every((d) => !d.isRequired || d.state !== 'MISSING'),
   };
   const sections = [
-    { id: 'personal', title: 'Personal information', done: done.personal },
+    { id: 'personal', title: 'Personal details', done: done.personal },
+    { id: 'declarations', title: 'Health & declarations', done: done.declarations },
     { id: 'education', title: 'Education', done: done.education },
     { id: 'work', title: 'Work experience', done: done.work },
     { id: 'emergency', title: 'Emergency contact', done: done.emergency },
@@ -211,13 +307,18 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
   ];
   const sectionNo = (id: string) => sections.findIndex((x) => x.id === id) + 1;
   const completed = sections.filter((x) => x.done).length;
+  const setDeclaration = (key: keyof typeof declarations) => (value: boolean) => setDeclarations({ ...declarations, [key]: value });
 
   return (
     <Shell company={form.companyName}>
       <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">Candidate information</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">Walk-in interview application form</p>
         <h1 className="mt-1 text-2xl font-bold text-slate-900">Your details for the {form.position} role</h1>
-        <p className="mt-2 text-sm text-slate-600">
+        <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+          <div className="flex gap-2 rounded-lg bg-slate-50 px-3 py-2"><dt className="text-slate-500">Date</dt><dd className="font-medium text-slate-900">{formDate()}</dd></div>
+          <div className="flex gap-2 rounded-lg bg-slate-50 px-3 py-2"><dt className="text-slate-500">Position applied</dt><dd className="font-medium text-slate-900">{form.position}</dd></div>
+        </dl>
+        <p className="mt-3 text-sm text-slate-600">
           It takes about 10 minutes. Fields marked <span className="text-red-600">*</span> are required. You can submit this form once, until <strong className="font-semibold text-slate-800">{expires}</strong>.
         </p>
         {form.message && (
@@ -253,14 +354,22 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
         </nav>
 
         <form onSubmit={submit} noValidate className="min-w-0 space-y-5" ref={formRef}>
-          <Section id={`${ids}-personal`} no={sectionNo('personal')} icon={<User className="h-4 w-4" aria-hidden="true" />} title="Personal information">
+          <Section id={`${ids}-personal`} no={sectionNo('personal')} icon={<User className="h-4 w-4" aria-hidden="true" />} title="Personal details">
             <Grid>
               <Input label="Full name" required invalid={missing(personal.fullName)} value={personal.fullName} onChange={(v) => setPersonal({ ...personal, fullName: v })} autoComplete="name" />
               <Input label="Date of birth" required invalid={missing(personal.dateOfBirth)} type="date" value={personal.dateOfBirth} onChange={(v) => setPersonal({ ...personal, dateOfBirth: v })} autoComplete="bday" max={new Date().toISOString().slice(0, 10)} />
+              <Input label="Native place" value={personal.nativePlace} onChange={(v) => setPersonal({ ...personal, nativePlace: v })} placeholder="Your home town" />
               <Choice label="Gender" value={personal.genderCode} onChange={(v) => setPersonal({ ...personal, genderCode: v })}
                 options={[['', 'Prefer not to say'], ['MALE', 'Male'], ['FEMALE', 'Female'], ['OTHER', 'Other']]} />
-              <ReadOnly label="Email" value={form.details.email} hint="To change it, reply to the email you received." />
+              <Choice label="Marital status" value={personal.maritalStatus} onChange={(v) => setPersonal({ ...personal, maritalStatus: v })}
+                options={[['', 'Prefer not to say'], ['SINGLE', 'Single'], ['MARRIED', 'Married'], ['DIVORCED', 'Divorced'], ['WIDOWED', 'Widowed']]} />
+              <Input label="Current location" value={personal.currentLocation} onChange={(v) => setPersonal({ ...personal, currentLocation: v })} placeholder="City you live in now" />
               <Input label="Mobile number" required invalid={missing(personal.phone)} type="tel" value={personal.phone} onChange={(v) => setPersonal({ ...personal, phone: v })} autoComplete="tel" placeholder="+91 98765 43210" />
+              <div className="min-w-0">
+                <Input label="WhatsApp number" type="tel" value={whatsappSame ? personal.phone : personal.whatsappPhone} onChange={(v) => setPersonal({ ...personal, whatsappPhone: v })} disabled={whatsappSame} />
+                <div className="mt-1.5"><Toggle checked={whatsappSame} onChange={setWhatsappSame}>Same as mobile number</Toggle></div>
+              </div>
+              <ReadOnly label="Email" value={form.details.email} hint="To change it, reply to the email you received." />
               <Input label="Alternate number" type="tel" value={personal.alternatePhone} onChange={(v) => setPersonal({ ...personal, alternatePhone: v })} />
             </Grid>
             <AddressFields legend="Current address" required showErrors={showErrors} address={current} onChange={setCurrent} />
@@ -268,44 +377,125 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
             {hasPermanent && <AddressFields legend="Permanent address" required showErrors={showErrors} address={permanent} onChange={setPermanent} />}
           </Section>
 
-          <Section id={`${ids}-education`} no={sectionNo('education')} icon={<GraduationCap className="h-4 w-4" aria-hidden="true" />} title="Education" description="Start with your highest qualification.">
-            {education.map((e, i) => (
-              <Entry key={i} title={`Qualification ${i + 1}`} onRemove={education.length > 1 ? () => setEducation(education.filter((_, j) => j !== i)) : undefined}>
-                <Input label="Qualification" required invalid={missing(e.qualification)} value={e.qualification} onChange={(v) => update(education, setEducation, i, { qualification: v })} placeholder="e.g. B.Com" />
-                <Input label="Institution" required invalid={missing(e.institution)} value={e.institution} onChange={(v) => update(education, setEducation, i, { institution: v })} placeholder="College or school" />
-                <Input label="University" value={e.university ?? ''} onChange={(v) => update(education, setEducation, i, { university: v })} />
-                <div className="grid grid-cols-2 gap-4">
-                  <Input label="Passing year" inputMode="numeric" value={e.passingYear?.toString() ?? ''} onChange={(v) => { const digits = v.replace(/\D/g, '').slice(0, 4); update(education, setEducation, i, { passingYear: digits ? Number(digits) : null }); }} placeholder="2018" />
-                  <Input label="Percentage or CGPA" value={e.score ?? ''} onChange={(v) => update(education, setEducation, i, { score: v })} placeholder="72% or 8.1" />
-                </div>
-              </Entry>
-            ))}
-            {education.length < MAX_EDUCATION && <AddButton onClick={() => setEducation([...education, emptyEducation()])}>Add qualification</AddButton>}
+          <Section id={`${ids}-declarations`} no={sectionNo('declarations')} icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />} title="Health & declarations" description="Answered honestly, these never decide a role on their own. They are seen only by the hiring team.">
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              <YesNoQuestion question="Do you have a history of any major illness?" value={declarations.hasMajorIllness} onChange={setDeclaration('hasMajorIllness')} />
+              <YesNoQuestion question="Do you smoke?" value={declarations.isSmoker} onChange={setDeclaration('isSmoker')} />
+              <YesNoQuestion question="Do you consume alcohol?" value={declarations.isAlcoholConsumer} onChange={setDeclaration('isAlcoholConsumer')} />
+              <YesNoQuestion question="Are you differently abled?" value={declarations.isDifferentlyAbled} onChange={setDeclaration('isDifferentlyAbled')} />
+              <YesNoQuestion question="Do you have a police record?" value={declarations.hasPoliceRecord} onChange={setDeclaration('hasPoliceRecord')} />
+            </div>
+
+            <fieldset className="rounded-xl border border-slate-200">
+              <legend className="sr-only">Languages known</legend>
+              <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+                <Languages className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                <p className="text-sm font-semibold text-slate-800" aria-hidden="true">Languages known</p>
+                <span className="text-xs text-slate-500">(communication skills)</span>
+              </div>
+              <ul className="divide-y divide-slate-100">
+                {languages.map((l, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5">
+                    <div className="w-full min-w-0 sm:w-44">
+                      {i < 2 ? <span className="text-sm font-medium text-slate-800">{l.name}</span> : (
+                        <Input label="Language" compactLabel value={l.name} onChange={(v) => update(languages, setLanguages, i, { name: v })} placeholder="e.g. Gujarati" />
+                      )}
+                    </div>
+                    <span className="text-xs font-semibold text-slate-500" aria-hidden="true">Fluent to</span>
+                    {(['canSpeak', 'canRead', 'canWrite'] as const).map((ability) => (
+                      <label key={ability} className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-slate-700">
+                        <input type="checkbox" className="h-4 w-4 accent-teal-600" checked={Boolean(l[ability])} onChange={(e) => update(languages, setLanguages, i, { [ability]: e.target.checked })} />
+                        {ability === 'canSpeak' ? 'Speak' : ability === 'canRead' ? 'Read' : 'Write'}
+                        <span className="sr-only"> {l.name || `language ${i + 1}`}</span>
+                      </label>
+                    ))}
+                    {i >= 2 && (
+                      <button type="button" onClick={() => setLanguages(languages.filter((_, j) => j !== i))} className="ml-auto inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-red-700 hover:bg-red-50">
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove<span className="sr-only"> {l.name || `language ${i + 1}`}</span>
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {languages.length < MAX_LANGUAGES && (
+                <div className="border-t border-slate-100 p-3"><AddButton onClick={() => setLanguages([...languages, { name: '' }])}>Add language</AddButton></div>
+              )}
+            </fieldset>
           </Section>
 
-          <Section id={`${ids}-work`} no={sectionNo('work')} icon={<Briefcase className="h-4 w-4" aria-hidden="true" />} title="Work experience" description="Leave the job list empty if this is your first job.">
+          <Section id={`${ids}-education`} no={sectionNo('education')} icon={<GraduationCap className="h-4 w-4" aria-hidden="true" />} title="Educational qualifications" description="Fill in the rows that apply to you. Leave the others empty.">
+            <div className="hidden grid-cols-[7rem_repeat(3,minmax(0,1fr))_7.5rem_8.5rem_5rem_5rem] gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 lg:grid" aria-hidden="true">
+              <span>Class</span><span>Degree</span><span>School / college</span><span>Board / university</span><span>Regular / part time</span><span>Month & year of passing</span><span>Attempts</span><span>%</span>
+            </div>
+            <ul className="space-y-3 lg:space-y-2">
+              {education.map((e, i) => {
+                const rowLabel = levelLabel(e.level);
+                const needsInstitution = showErrors && isFilledEducation(e) && !e.institution.trim();
+                return (
+                  <li key={i} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 lg:grid lg:grid-cols-[7rem_repeat(3,minmax(0,1fr))_7.5rem_8.5rem_5rem_5rem] lg:items-start lg:gap-2 lg:border-0 lg:bg-transparent lg:p-0">
+                    <p className="mb-2 flex items-center justify-between text-sm font-semibold text-slate-800 lg:mb-0 lg:pt-3">
+                      {rowLabel}
+                      {i >= EDUCATION_ROWS.length && (
+                        <button type="button" onClick={() => setEducation(education.filter((_, j) => j !== i))} className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Remove this {rowLabel} row</span>
+                        </button>
+                      )}
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:contents">
+                      <Input label={`Degree (${rowLabel})`} compactLabel value={e.qualification} onChange={(v) => update(education, setEducation, i, { qualification: v })} placeholder={e.level === 'TENTH' ? 'SSC' : e.level === 'TWELFTH' ? 'HSC' : 'e.g. B.Com'} />
+                      <Input label={`School / college (${rowLabel})`} compactLabel invalid={needsInstitution} value={e.institution} onChange={(v) => update(education, setEducation, i, { institution: v })} />
+                      <Input label={`Board / university (${rowLabel})`} compactLabel value={e.university} onChange={(v) => update(education, setEducation, i, { university: v })} />
+                      <Choice label={`Regular or part time (${rowLabel})`} compactLabel value={e.studyMode} onChange={(v) => update(education, setEducation, i, { studyMode: v as EducationRow['studyMode'] })} options={[['', 'Select'], ['REGULAR', 'Regular'], ['PART_TIME', 'Part time']]} />
+                      <Input label={`Month & year of passing (${rowLabel})`} compactLabel type="month" value={e.passed} onChange={(v) => update(education, setEducation, i, { passed: v })} placeholder="YYYY-MM" />
+                      <Input label={`Attempts (${rowLabel})`} compactLabel inputMode="numeric" value={e.attempts} onChange={(v) => update(education, setEducation, i, { attempts: v.replace(/\D/g, '').slice(0, 2) })} placeholder="1" />
+                      <Input label={`Percentage (${rowLabel})`} compactLabel value={e.score} onChange={(v) => update(education, setEducation, i, { score: v })} placeholder="72" />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <AddButton onClick={() => setEducation([...education, emptyEducationRow('OTHER')])}>Add another qualification</AddButton>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <YesNoQuestion question="Academic gap?" value={academic.hasGap} onChange={(v) => setAcademic({ ...academic, hasGap: v })} boxed />
+              <Input label="Number of backlogs / ATKTs, if any" inputMode="numeric" value={academic.backlogs} onChange={(v) => setAcademic({ ...academic, backlogs: v.replace(/\D/g, '').slice(0, 2) })} placeholder="0" />
+            </div>
+          </Section>
+
+          <Section id={`${ids}-work`} no={sectionNo('work')} icon={<Briefcase className="h-4 w-4" aria-hidden="true" />} title="Work experience" description="If this is your first job, leave the job history empty.">
             <Grid>
+              <Input label="Whom do you report to? (designation)" value={work.reportsToDesignation} onChange={(v) => setWork({ ...work, reportsToDesignation: v })} placeholder="e.g. Project Manager" />
+              <Input label="Their name" value={work.reportsToName} onChange={(v) => setWork({ ...work, reportsToName: v })} />
+              <Input label="People reporting to you" inputMode="numeric" value={work.directReportsCount} onChange={(v) => setWork({ ...work, directReportsCount: v.replace(/\D/g, '').slice(0, 4) })} placeholder="0" />
               <Input label="Total experience" suffix="years" inputMode="decimal" value={work.totalExperienceYears} onChange={(v) => setWork({ ...work, totalExperienceYears: v })} placeholder="4.5" />
-              <Input label="Expected salary" prefix="₹" suffix="per year" inputMode="decimal" value={work.expectedSalary} onChange={(v) => setWork({ ...work, expectedSalary: v })} placeholder="1200000" />
+              <Input label="Fixed salary" prefix="₹" suffix="per year" inputMode="decimal" value={work.currentFixedSalary} onChange={(v) => setWork({ ...work, currentFixedSalary: v })} placeholder="540000" />
+              <Input label="Bonus / incentive" prefix="₹" suffix="per year" inputMode="decimal" value={work.currentVariablePay} onChange={(v) => setWork({ ...work, currentVariablePay: v })} placeholder="60000" />
+              <Input label="Total salary" prefix="₹" suffix="per year" inputMode="decimal" value={work.currentTotalSalary} onChange={(v) => setWork({ ...work, currentTotalSalary: v })} placeholder="600000" />
+              <Input label="Expected salary" prefix="₹" suffix="per year" inputMode="decimal" value={work.expectedSalary} onChange={(v) => setWork({ ...work, expectedSalary: v })} placeholder="720000" />
               <Input label="Notice period" suffix="days" inputMode="numeric" value={work.noticePeriodDays} onChange={(v) => setWork({ ...work, noticePeriodDays: v.replace(/\D/g, '') })} placeholder="30" />
               <Input label="Last working date, if known" type="date" value={work.lastWorkingDate} onChange={(v) => setWork({ ...work, lastWorkingDate: v })} />
             </Grid>
-            <Textarea label="Relevant skills" value={work.skills} onChange={(v) => setWork({ ...work, skills: v })} placeholder="e.g. Tally, GST filing, Excel" />
-            {experience.map((x, i) => (
-              <Entry key={i} title={`Job ${i + 1}`} onRemove={() => setExperience(experience.filter((_, j) => j !== i))}>
-                <Input label="Company" required invalid={missing(x.companyName)} value={x.companyName} onChange={(v) => update(experience, setExperience, i, { companyName: v })} />
-                <Input label="Designation" required invalid={missing(x.designation)} value={x.designation} onChange={(v) => update(experience, setExperience, i, { designation: v })} />
-                <Input label="From" type="date" value={x.startDate ?? ''} onChange={(v) => update(experience, setExperience, i, { startDate: v })} />
+
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Employment history</p>
+              <p className="text-xs text-slate-500">Please begin with your present organisation.</p>
+            </div>
+            {jobs.map((x, i) => (
+              <Entry key={i} title={i === 0 ? 'Present / last organisation' : `Previous organisation ${i}`} onRemove={() => setJobs(jobs.length > 1 ? jobs.filter((_, j) => j !== i) : [emptyJob(true)])}>
+                <Input label="Organisation" required={isFilledJob(x)} invalid={showErrors && isFilledJob(x) && !x.companyName.trim()} value={x.companyName} onChange={(v) => update(jobs, setJobs, i, { companyName: v })} />
+                <Input label="Designation" required={isFilledJob(x)} invalid={showErrors && isFilledJob(x) && !x.designation.trim()} value={x.designation} onChange={(v) => update(jobs, setJobs, i, { designation: v })} />
+                <Input label="From (month, year)" type="month" value={x.from} onChange={(v) => update(jobs, setJobs, i, { from: v })} placeholder="YYYY-MM" />
                 {x.isCurrent
-                  ? <ReadOnly label="To" value="Present" />
-                  : <Input label="To" type="date" value={x.endDate ?? ''} onChange={(v) => update(experience, setExperience, i, { endDate: v })} />}
-                <Input label="Last salary" prefix="₹" suffix="per year" inputMode="decimal" value={x.lastSalary ?? ''} onChange={(v) => update(experience, setExperience, i, { lastSalary: v })} />
+                  ? <ReadOnly label="To (month, year)" value="Present" />
+                  : <Input label="To (month, year)" type="month" value={x.to} onChange={(v) => update(jobs, setJobs, i, { to: v })} placeholder="YYYY-MM" />}
+                <Input label="Reason for leaving" value={x.leavingReason} onChange={(v) => update(jobs, setJobs, i, { leavingReason: v })} placeholder={x.isCurrent ? 'Why you want to move' : 'e.g. Better role'} />
                 <div className="flex items-end pb-2.5">
-                  <Toggle checked={Boolean(x.isCurrent)} onChange={(checked) => update(experience, setExperience, i, { isCurrent: checked })}>I work here now</Toggle>
+                  <Toggle checked={x.isCurrent} onChange={(checked) => update(jobs, setJobs, i, { isCurrent: checked })}>I work here now</Toggle>
                 </div>
               </Entry>
             ))}
-            {experience.length < MAX_EXPERIENCE && <AddButton onClick={() => setExperience([...experience, emptyExperience()])}>Add job</AddButton>}
+            {jobs.length < MAX_EXPERIENCE && <AddButton onClick={() => setJobs([...jobs, emptyJob()])}>Add previous organisation</AddButton>}
+            <Textarea label="Please mention career gap, if any" value={work.careerGapDetails} onChange={(v) => setWork({ ...work, careerGapDetails: v })} placeholder="e.g. Jan–Jun 2021: preparing for exams" max={1000} />
+            <Textarea label="Relevant skills" value={work.skills} onChange={(v) => setWork({ ...work, skills: v })} placeholder="e.g. Tally, GST filing, Excel" />
           </Section>
 
           <Section id={`${ids}-emergency`} no={sectionNo('emergency')} icon={<HeartPulse className="h-4 w-4" aria-hidden="true" />} title="Emergency contact" description="Someone we can call if something happens to you at work.">
@@ -349,7 +539,7 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <label className={`flex items-start gap-2.5 text-sm ${showErrors && !confirmed ? 'text-red-800' : 'text-slate-700'}`}>
                 <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} aria-invalid={showErrors && !confirmed} />
-                I confirm that the details I've given are correct and complete.
+                I confirm that the details I've given are correct and complete. Ticking this is my signature.
               </label>
               <button type="submit" disabled={isSubmitting} aria-describedby={submitError ? `${ids}-error` : undefined}
                 className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-teal-700 px-6 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 disabled:opacity-60">
@@ -360,6 +550,24 @@ export const PublicCandidateFormView: React.FC<{ token: string }> = ({ token }) 
         </form>
       </div>
     </Shell>
+  );
+};
+
+/** A yes / no question as two radio pills; unanswered until one is picked. */
+const YesNoQuestion: React.FC<{ question: string; value: YesNo; onChange: (value: boolean) => void; boxed?: boolean }> = ({ question, value, onChange, boxed }) => {
+  const name = useId();
+  return (
+    <fieldset className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${boxed ? 'rounded-xl border border-slate-200' : ''}`}>
+      <legend className="float-left text-sm text-slate-800">{question}</legend>
+      <div className="flex gap-1.5">
+        {[true, false].map((option) => (
+          <label key={String(option)} className={`inline-flex h-9 cursor-pointer items-center rounded-lg border px-4 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-teal-500 ${value === option ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
+            <input type="radio" name={name} className="sr-only" checked={value === option} onChange={() => onChange(option)} />
+            {option ? 'Yes' : 'No'}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 };
 
@@ -429,23 +637,25 @@ const Toggle: React.FC<{ checked: boolean; onChange: (checked: boolean) => void;
   </label>
 );
 
-const Label: React.FC<{ htmlFor: string; text: string; required?: boolean }> = ({ htmlFor, text, required }) => (
-  <label htmlFor={htmlFor} className={label}>{text}{required && <span aria-hidden="true" className="text-red-600"> *</span>}</label>
+/** A field's label; compact labels sit over table columns on wide screens, so they are only read out there. */
+const Label: React.FC<{ htmlFor: string; text: string; required?: boolean; compact?: boolean }> = ({ htmlFor, text, required, compact }) => (
+  <label htmlFor={htmlFor} className={compact ? `${label} lg:sr-only` : label}>{text}{required && <span aria-hidden="true" className="text-red-600"> *</span>}</label>
 );
 
 const Input: React.FC<{
   label: string; value: string; onChange: (value: string) => void; required?: boolean; invalid?: boolean; type?: string; placeholder?: string;
   autoComplete?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode']; prefix?: string; suffix?: string; max?: string;
-}> = ({ label: text, value, onChange, required, invalid, type = 'text', placeholder, autoComplete, inputMode, prefix, suffix, max }) => {
+  compactLabel?: boolean; disabled?: boolean;
+}> = ({ label: text, value, onChange, required, invalid, type = 'text', placeholder, autoComplete, inputMode, prefix, suffix, max, compactLabel, disabled }) => {
   const id = useId();
   return (
     <div className="min-w-0">
-      <Label htmlFor={id} text={text} required={required} />
+      <Label htmlFor={id} text={text} required={required} compact={compactLabel} />
       <div className="relative">
         {prefix && <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-slate-500" aria-hidden="true">{prefix}</span>}
-        <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} placeholder={placeholder} max={max}
+        <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} required={required} placeholder={placeholder} max={max} disabled={disabled}
           autoComplete={autoComplete} inputMode={inputMode} aria-invalid={invalid || undefined} aria-describedby={invalid ? `${id}-error` : undefined}
-          className={`${field} ${prefix ? 'pl-7' : ''} ${suffix ? 'pr-20' : ''}`} maxLength={type === 'text' ? 200 : undefined} />
+          className={`${field} ${prefix ? 'pl-7' : ''} ${suffix ? 'pr-20' : ''} disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500`} maxLength={type === 'text' ? 200 : undefined} />
         {suffix && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-500" aria-hidden="true">{suffix}</span>}
       </div>
       {invalid && <p id={`${id}-error`} className="mt-1 text-xs text-red-700">{required ? 'Required' : 'Add a phone number or an email'}</p>}
@@ -464,24 +674,24 @@ const ReadOnly: React.FC<{ label: string; value: string; hint?: string }> = ({ l
   );
 };
 
-const Textarea: React.FC<{ label: string; value: string; onChange: (value: string) => void; placeholder?: string }> = ({ label: text, value, onChange, placeholder }) => {
+const Textarea: React.FC<{ label: string; value: string; onChange: (value: string) => void; placeholder?: string; max?: number }> = ({ label: text, value, onChange, placeholder, max = 2000 }) => {
   const id = useId();
   return (
     <div>
       <Label htmlFor={id} text={text} />
-      <textarea id={id} rows={3} maxLength={2000} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={`${field} resize-y`} />
-      <p className="mt-1 text-right text-[11px] text-slate-400" aria-hidden="true">{value.length}/2000</p>
+      <textarea id={id} rows={3} maxLength={max} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={`${field} resize-y`} />
+      <p className="mt-1 text-right text-[11px] text-slate-400" aria-hidden="true">{value.length}/{max}</p>
     </div>
   );
 };
 
 /** A dropdown with search for long lists (country), plain for short ones. */
-const Choice: React.FC<{ label: string; value: string; onChange: (value: string) => void; options: [string, string][]; required?: boolean; invalid?: boolean }> = ({ label: text, value, onChange, options, required, invalid }) => {
+const Choice: React.FC<{ label: string; value: string; onChange: (value: string) => void; options: [string, string][]; required?: boolean; invalid?: boolean; compactLabel?: boolean }> = ({ label: text, value, onChange, options, required, invalid, compactLabel }) => {
   const id = useId();
   const empty = options.find(([v]) => v === '');
   return (
     <div className="min-w-0">
-      <Label htmlFor={id} text={text} required={required} />
+      <Label htmlFor={id} text={text} required={required} compact={compactLabel} />
       <SearchSelect
         id={id}
         value={value}

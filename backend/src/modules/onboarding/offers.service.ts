@@ -1,3 +1,4 @@
+import { documentStageOf } from './candidate-documents';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomInt, randomUUID } from 'crypto';
@@ -11,7 +12,7 @@ import { CandidatesService } from './candidates.service';
 import { OnboardingMailerService, OnboardingSendOutcome, escapeHtml } from './onboarding-mailer.service';
 import { DocumentPdfService } from '@/modules/documents/document-pdf.service';
 import { LetterheadsService } from '@/modules/documents/letterheads.service';
-import { CandidateStatus } from './onboarding-workflow';
+import { CANDIDATE_STATUS_LABELS, CandidateStatus } from './onboarding-workflow';
 import { formatInr, formatLetterDate, renderTemplate } from '@/modules/documents/document-templates';
 import { DocNode, fillDocument } from '@/modules/documents/rich-document';
 import { ListOffersQueryDto, OfferInputDto, OfferPreviewDto, SubmitOfferDto } from './dto/onboarding.dto';
@@ -905,6 +906,14 @@ export class OffersService {
         notes: outcome === 'DECLINED' ? fields.decline_reason ?? null : null,
         metadata: { offerId: offer.id, ip: meta.ip?.slice(0, 64) ?? null },
       });
+      // Documents may already have been asked for and checked after selection: move on to where they stand.
+      const stage = to === 'OFFER_ACCEPTED' ? await documentStageOf(tx, tenantId, offer.candidate_id) : null;
+      if (stage && stage !== to) {
+        await this.candidates.setStatus(tx, tenantId, offer.candidate_id, to, stage, {
+          type: 'DOCUMENT_STAGE',
+          summary: stage === 'READY_TO_JOIN' ? 'All required documents verified' : `Moved to ${CANDIDATE_STATUS_LABELS[stage]} by the state of the documents`,
+        });
+      }
     });
     await this.audit.log({
       tenantId,

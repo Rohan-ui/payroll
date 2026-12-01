@@ -1255,8 +1255,8 @@ const RejectDocumentRequestDialog: React.FC<{
   );
 };
 
-/** Statuses from which documents for joining are collected (after the offer is accepted). */
-const JOINING_STATUSES: CandidateStatus[] = ['OFFER_ACCEPTED', 'DOCUMENT_COLLECTION', 'VERIFICATION', 'READY_TO_JOIN'];
+/** Statuses from which documents for joining are collected: once the candidate is selected. */
+const JOINING_STATUSES: CandidateStatus[] = ['SELECTED', 'OFFER_SENT', 'OFFER_ACCEPTED', 'DOCUMENT_COLLECTION', 'VERIFICATION', 'READY_TO_JOIN'];
 
 /** Onboarding status and how many required documents are verified, as a bar with plain words. */
 const Completion: React.FC<{ completion: NonNullable<Documents['completion']>; toReview: number }> = ({ completion, toReview }) => {

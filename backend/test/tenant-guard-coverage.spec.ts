@@ -26,6 +26,7 @@ import { PermissionsController } from '@/modules/tenants/permissions.controller'
 import { OnboardingController } from '@/modules/onboarding/onboarding.controller';
 import { PublicOffersController } from '@/modules/onboarding/public-offers.controller';
 import { PublicCandidateFormController } from '@/modules/onboarding/public-candidate-form.controller';
+import { PublicCandidateTasksController } from '@/modules/onboarding/public-candidate-tasks.controller';
 import { PublicCandidateDocumentsController } from '@/modules/onboarding/public-candidate-documents.controller';
 import { MailAccountsController } from '@/modules/mail/mail-accounts.controller';
 import { EmailSequencesController } from '@/modules/email-sequences/email-sequences.controller';
@@ -78,6 +79,7 @@ const TENANT_CONTROLLERS: [string, ControllerClass][] = [
   ['PublicOffersController', PublicOffersController],
   ['PublicCandidateDocumentsController', PublicCandidateDocumentsController],
   ['PublicCandidateFormController', PublicCandidateFormController],
+  ['PublicCandidateTasksController', PublicCandidateTasksController],
   ['MailAccountsController', MailAccountsController],
   ['EmailSequencesController', EmailSequencesController],
   ['PublicUnsubscribeController', PublicUnsubscribeController],
@@ -131,6 +133,10 @@ const EXPECTED_PUBLIC_ROUTES = [
   'PublicCandidateFormController.submit',
   // Uploads for the documents that form asks for, refused before the body is read for unknown links, checked by content.
   'PublicCandidateFormController.upload',
+  // A candidate's take-home task link: the same kind of emailed 256-bit token (stored only as a hash), cleared when the
+  // task is cancelled. It shows that one task and takes one answer before the deadline; it never returns a stored file.
+  'PublicCandidateTasksController.view',
+  'PublicCandidateTasksController.submit',
 ].sort();
 
 function routesOf(name: string, controller: ControllerClass) {
@@ -301,6 +307,7 @@ describe('Tenant route guard coverage', () => {
       ['PublicOffersController', []],
       ['PublicCandidateDocumentsController', []],
       ['PublicCandidateFormController', []],
+      ['PublicCandidateTasksController', []],
       // Mail accounts belong to the workspace, not to a business module.
       ['MailAccountsController', [null]],
       ['EmailSequencesController', ['CRM']],

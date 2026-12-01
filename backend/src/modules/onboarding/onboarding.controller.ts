@@ -14,6 +14,8 @@ import { CandidateLetterDocumentsService } from './candidate-letter-documents.se
 import { MAX_FILE_BYTES } from './candidate-documents';
 import { fileResponse } from './file-response';
 import { CandidateFormService } from './candidate-form.service';
+import { InterviewTasksService } from './interview-tasks.service';
+import { CancelCandidateTaskDto, ReviewCandidateTaskDto, SaveTaskTemplateDto, SendCandidateTaskDto } from './dto/interview-tasks.dto';
 import { ApplyChecklistDto, EligibilityDecisionDto, SendCandidateFormDto } from './dto/candidate-form.dto';
 import {
   CancelInterviewDto,
@@ -67,6 +69,7 @@ export class OnboardingController {
     private readonly documents: CandidateDocumentsService,
     private readonly letterDocs: CandidateLetterDocumentsService,
     private readonly candidateForm: CandidateFormService,
+    private readonly tasks: InterviewTasksService,
   ) {}
 
   @Get('dashboard')
@@ -383,6 +386,71 @@ export class OnboardingController {
     };
   }
 
+  // ── Take-home tasks ──────────────────────────────────────────
+
+  @Get('task-templates')
+  @RequirePermissions('onboarding.view')
+  async taskTemplates(@CurrentTenant() tenantId: string) {
+    return { success: true, data: await this.tasks.listTemplates(tenantId) };
+  }
+
+  @Post('task-templates')
+  @RequirePermissions('onboarding.interviews.schedule')
+  async createTaskTemplate(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Body() body: SaveTaskTemplateDto) {
+    return { success: true, data: await this.tasks.createTemplate(tenantId, body, actor), message: 'Task template saved' };
+  }
+
+  @Put('task-templates/:id')
+  @RequirePermissions('onboarding.interviews.schedule')
+  async updateTaskTemplate(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id') id: string, @Body() body: SaveTaskTemplateDto) {
+    return { success: true, data: await this.tasks.updateTemplate(tenantId, id, body, actor), message: 'Task template saved' };
+  }
+
+  @Get('candidates/:id/tasks')
+  @RequirePermissions('onboarding.view')
+  async candidateTasks(@CurrentTenant() tenantId: string, @Param('id') id: string) {
+    return { success: true, data: await this.tasks.listForCandidate(tenantId, id) };
+  }
+
+  @Post('candidates/:id/tasks')
+  @RequirePermissions('onboarding.interviews.schedule')
+  async sendCandidateTask(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id') id: string, @Body() body: SendCandidateTaskDto) {
+    return { success: true, data: await this.tasks.send(tenantId, id, body, actor) };
+  }
+
+  @Post('tasks/:taskId/resend')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('onboarding.interviews.schedule')
+  async resendCandidateTask(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('taskId') taskId: string) {
+    return { success: true, data: await this.tasks.resend(tenantId, taskId, actor) };
+  }
+
+  @Post('tasks/:taskId/cancel')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('onboarding.interviews.schedule')
+  async cancelCandidateTask(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('taskId') taskId: string, @Body() body: CancelCandidateTaskDto) {
+    return { success: true, data: await this.tasks.cancel(tenantId, taskId, body.reason, actor) };
+  }
+
+  @Post('tasks/:taskId/review')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('onboarding.interviews.feedback')
+  async reviewCandidateTask(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('taskId') taskId: string, @Body() body: ReviewCandidateTaskDto) {
+    return { success: true, data: await this.tasks.review(tenantId, taskId, body, actor) };
+  }
+
+  /** The candidate's uploaded answer. Only through this route, and every view is audited. */
+  @Get('tasks/:taskId/file')
+  @RequirePermissions('onboarding.view')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Cache-Control', 'private, no-store')
+  async candidateTaskFile(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('taskId') taskId: string, @Query('download') download?: string) {
+    const file = await this.tasks.fileContent(tenantId, taskId, actor);
+    // Archives and Office files are always saved, never opened in the browser.
+    const inline = file.contentType === 'application/pdf' || file.contentType.startsWith('image/');
+    return fileResponse(file.bytes, file.contentType, file.filename, inline ? download : '1');
+  }
+
   /** One uploaded file, to view or save. Only through this route: files are never served directly. */
   @Get('candidates/:id/documents/files/:fileId')
   @RequirePermissions('onboarding.documents.view')
@@ -506,10 +574,18 @@ export class OnboardingController {
 
   // ── Candidate Letter & Onboarding Generated Documents ────────
 
+  @Post('templates/standard')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('onboarding.documents.manage')
+  async installStandardTemplates(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser) {
+    const data = await this.letterDocs.installStandardTemplates(tenantId, actor);
+    return { success: true, data, message: data.created.length ? `Added ${data.created.map((c) => c.name).join(', ')}` : 'The standard letters are already set up.' };
+  }
+
   @Get('candidates/:id/letter-placeholders')
   @RequirePermissions('onboarding.view')
-  async candidateLetterPlaceholders(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return { success: true, data: await this.letterDocs.getCandidatePlaceholders(tenantId, id) };
+  async candidateLetterPlaceholders(@CurrentTenant() tenantId: string, @Param('id') id: string, @Query('templateId') templateId?: string) {
+    return { success: true, data: await this.letterDocs.getCandidatePlaceholders(tenantId, id, templateId || undefined) };
   }
 
   @Post('candidates/:id/letter-documents/generate')
@@ -524,6 +600,13 @@ export class OnboardingController {
   }
 
   // ── Central Generated Onboarding Documents ───────────────────
+
+  /** Letters submitted for approval that the caller may approve; empty for anyone who can't approve letters. */
+  @Get('letter-documents/awaiting-approval')
+  @RequirePermissions('onboarding.view')
+  async lettersAwaitingMyApproval(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser) {
+    return { success: true, data: await this.letterDocs.lettersAwaitingApprovalBy(tenantId, actor.tenantMemberId) };
+  }
 
   @Get('letter-documents')
   @RequirePermissions('onboarding.documents.view')

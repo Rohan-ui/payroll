@@ -20,6 +20,7 @@ import {
   formatInr,
   formatLetterDate,
   HR_COMMON_PLACEHOLDERS,
+  salaryPlaceholders,
   PLACEHOLDERS,
   TemplateKind,
 } from '@/modules/documents/document-templates';
@@ -62,10 +63,14 @@ const KIND_DISPLAY_NAMES: Record<string, string> = {
   APPRAISAL_LETTER: 'Appraisal Letter',
 };
 
+/**
+ * A letter is drafted, submitted for approval (IN_REVIEW), approved or sent
+ * back by someone other than whoever submitted it, and only then sent.
+ */
 export const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
-  DRAFT: ['IN_REVIEW', 'APPROVED', 'REJECTED', 'WITHDRAWN'],
+  DRAFT: ['IN_REVIEW', 'WITHDRAWN'],
   IN_REVIEW: ['DRAFT', 'APPROVED', 'REJECTED', 'WITHDRAWN'],
-  APPROVED: ['SENT', 'IN_REVIEW', 'REJECTED', 'WITHDRAWN'],
+  APPROVED: ['SENT', 'DRAFT', 'WITHDRAWN'],
   SENT: ['DELIVERED', 'VIEWED', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
   DELIVERED: ['VIEWED', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
   VIEWED: ['ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
@@ -74,6 +79,20 @@ export const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
   EXPIRED: ['DRAFT', 'WITHDRAWN'],
   WITHDRAWN: ['DRAFT'],
 };
+
+/** Statuses a letter reaches once it has gone to the candidate. */
+const SENT_STATUSES = ['SENT', 'DELIVERED', 'VIEWED', 'ACCEPTED'];
+/** Statuses whose approval (or pending review) an edit cancels. */
+const APPROVAL_VOIDED_BY_EDIT = ['IN_REVIEW', 'APPROVED'];
+/** Who may approve a letter: the same people who approve offers. */
+const LETTER_APPROVE_PERMISSION = 'onboarding.offers.approve';
+
+/** A sent letter is a record of what the candidate received; it is withdrawn before it changes. */
+function assertEditable(status: string) {
+  if (SENT_STATUSES.includes(status)) {
+    throw new ConflictException('This letter has already been sent to the candidate. Withdraw it first, then edit it and submit it for approval again.');
+  }
+}
 
 export function sanitizeFilename(name: string): string {
   return name.trim().replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_{2,}/g, '_');
@@ -169,87 +188,186 @@ export class CandidateLetterDocumentsService {
   }
 
   /**
-   * Resolves all candidate-specific placeholders for review before document generation.
+   * Adds the standard onboarding letters (offer, appointment, NDA) as templates,
+   * skipping any this workspace already has under the same name. They start from
+   * the standard wording and the letterhead the workspace already uses, and are
+   * then edited like any other template.
    */
-  async getCandidatePlaceholders(tenantId: string, candidateId: string) {
-    if (!UUID_REGEX.test(candidateId)) throw new NotFoundException('Candidate not found.');
+  async installStandardTemplates(tenantId: string, actor: AuthenticatedTenantUser) {
+    // It creates templates, so it needs the template permission too, never less than Settings asks for.
+    await this.access.assertHoldsAll(tenantId, actor.tenantMemberId, ['documents.templates.manage'], 'Adding letter templates needs permission to manage document templates.');
+    const wanted: { kind: TemplateKind; name: string }[] = [
+      { kind: 'OFFER_LETTER', name: 'Offer Letter' },
+      { kind: 'APPOINTMENT_LETTER', name: 'Letter of Appointment' },
+      { kind: 'NDA', name: 'Employee NDA' },
+    ];
+    const [existing, usedLetterhead, letterheads] = await Promise.all([
+      this.prisma.rndtechnosoft_document_templates.findMany({
+        where: { tenant_id: tenantId, OR: wanted.map((w) => ({ template_kind: w.kind, template_name: w.name })) },
+        select: { template_kind: true, template_name: true },
+      }),
+      this.prisma.rndtechnosoft_document_template_versions.findFirst({
+        where: { tenant_id: tenantId, letterhead_id: { not: null } },
+        orderBy: { created_at: 'desc' },
+        select: { letterhead_id: true },
+      }),
+      this.prisma.rndtechnosoft_letterheads.findMany({ where: { tenant_id: tenantId }, select: { id: true }, take: 2 }),
+    ]);
+    const letterheadId = usedLetterhead?.letterhead_id ?? (letterheads.length === 1 ? letterheads[0].id : null);
+    const has = new Set(existing.map((t) => `${t.template_kind}:${t.template_name}`));
 
-    const candidate = await this.prisma.rndtechnosoft_candidates.findFirst({
-      where: { tenant_id: tenantId, id: candidateId },
-      include: {
-        rndtechnosoft_departments: { select: { department_name: true } },
-        rndtechnosoft_designations: { select: { designation_name: true } },
-        rndtechnosoft_employment_types: { select: { employment_type_name: true } },
-        recruiter: {
-          select: { rndtechnosoft_users: { select: { display_name: true, email: true } } },
-        },
-        rndtechnosoft_offers: {
-          orderBy: { created_at: 'desc' },
-          take: 1,
-          select: {
-            offer_code: true,
-            annual_ctc: true,
-            joining_date: true,
-            job_title: true,
-            rndtechnosoft_offer_components: {
-              orderBy: { sort_order: 'asc' },
-              select: { component_label: true, annual_amount: true },
+    const created: { id: string; kind: string; name: string }[] = [];
+    const skipped: string[] = [];
+    for (const w of wanted) {
+      if (has.has(`${w.kind}:${w.name}`)) {
+        skipped.push(w.name);
+        continue;
+      }
+      const template = await this.templates.create(tenantId, { kind: w.kind, name: w.name, letterheadId }, actor);
+      created.push({ id: template.id, kind: w.kind, name: w.name });
+    }
+    await this.audit.log({
+      tenantId, actorUserId: actor.userId, actorTenantMemberId: actor.tenantMemberId,
+      actionCode: 'STANDARD_LETTER_TEMPLATES_ADDED', entityType: 'DOCUMENT_TEMPLATE', entityId: created[0]?.id ?? tenantId,
+      metadata: { created: created.map((c) => c.name), skipped },
+    });
+    return { created, skipped };
+  }
+
+  /**
+   * Every value a candidate letter can use, from the candidate, their latest
+   * offer (pay lines included) and the company profile. With a template, also
+   * the variables that template uses, so they can be checked and changed before
+   * the letter is generated. Values nothing provides are left empty, never guessed.
+   */
+  async getCandidatePlaceholders(tenantId: string, candidateId: string, templateId?: string) {
+    if (!UUID_REGEX.test(candidateId)) throw new NotFoundException('Candidate not found.');
+    if (templateId !== undefined && !UUID_REGEX.test(templateId)) throw new BadRequestException('Invalid template ID.');
+
+    const [candidate, tenant, settingsRow, template] = await Promise.all([
+      this.prisma.rndtechnosoft_candidates.findFirst({
+        where: { tenant_id: tenantId, id: candidateId },
+        include: {
+          rndtechnosoft_departments: { select: { department_name: true } },
+          rndtechnosoft_designations: { select: { designation_name: true } },
+          rndtechnosoft_employment_types: { select: { employment_type_name: true } },
+          recruiter: { select: { rndtechnosoft_users: { select: { display_name: true, email: true } } } },
+          rndtechnosoft_offers: {
+            orderBy: { created_at: 'desc' },
+            take: 1,
+            select: {
+              offer_code: true,
+              annual_ctc: true,
+              joining_date: true,
+              job_title: true,
+              work_location: true,
+              probation_months: true,
+              expires_on: true,
+              special_terms: true,
+              reporting_manager_employee_id: true,
+              rndtechnosoft_offer_components: { orderBy: { sort_order: 'asc' }, select: { component_label: true, annual_amount: true } },
             },
           },
         },
-      },
-    });
-
+      }),
+      this.prisma.rndtechnosoft_tenants.findUnique({ where: { id: tenantId }, select: { display_name: true, legal_name: true } }),
+      this.prisma.rndtechnosoft_tenant_settings.findUnique({ where: { tenant_id: tenantId }, select: { settings: true } }),
+      templateId
+        ? this.prisma.rndtechnosoft_document_templates.findFirst({
+            where: { tenant_id: tenantId, id: templateId, is_archived: false },
+            select: { template_kind: true, rndtechnosoft_document_template_versions: { orderBy: { version_number: 'desc' }, take: 1, select: { title: true, body: true, body_document: true } } },
+          })
+        : null,
+    ]);
     if (!candidate) throw new NotFoundException('Candidate not found.');
+    if (templateId && !template) throw new NotFoundException('Document template not found.');
 
-    const tenant = await this.prisma.rndtechnosoft_tenants.findUnique({
-      where: { id: tenantId },
-      select: { display_name: true, legal_name: true },
-    });
+    const offer = candidate.rndtechnosoft_offers[0] ?? null;
+    const manager = offer?.reporting_manager_employee_id
+      ? await this.prisma.rndtechnosoft_employees.findFirst({ where: { tenant_id: tenantId, id: offer.reporting_manager_employee_id }, select: { first_name: true, last_name: true } })
+      : null;
+    const settings = settingsRow?.settings && typeof settingsRow.settings === 'object' && !Array.isArray(settingsRow.settings) ? (settingsRow.settings as Record<string, unknown>) : {};
+    const profile = settings.profile && typeof settings.profile === 'object' && !Array.isArray(settings.profile) ? (settings.profile as Record<string, unknown>) : {};
+    const profileText = (key: string) => (typeof profile[key] === 'string' && (profile[key] as string).trim() ? (profile[key] as string).trim() : null);
 
-    const latestOffer = candidate.rndtechnosoft_offers[0] ?? null;
-    const salaryValue = latestOffer?.annual_ctc ? formatInr(latestOffer.annual_ctc) : candidate.expected_salary ? formatInr(candidate.expected_salary) : null;
-    const joiningDate = latestOffer?.joining_date ? formatLetterDate(latestOffer.joining_date) : candidate.expected_joining_date ? formatLetterDate(candidate.expected_joining_date) : null;
-    const designation = latestOffer?.job_title || candidate.rndtechnosoft_designations?.designation_name || null;
-    const department = candidate.rndtechnosoft_departments?.department_name || null;
-    const companyName = tenant?.display_name || tenant?.legal_name || 'Company';
+    const salaryValue = offer?.annual_ctc ? formatInr(offer.annual_ctc) : candidate.expected_salary ? formatInr(candidate.expected_salary) : null;
+    const joiningDate = offer?.joining_date ? formatLetterDate(offer.joining_date) : candidate.expected_joining_date ? formatLetterDate(candidate.expected_joining_date) : null;
+    const designation = offer?.job_title || candidate.rndtechnosoft_designations?.designation_name || candidate.applied_position || null;
+    const companyName = profileText('company_name') || tenant?.display_name || tenant?.legal_name || 'Company';
     const recruiterName = candidate.recruiter?.rndtechnosoft_users?.display_name || candidate.recruiter?.rndtechnosoft_users?.email || null;
+    const today = formatLetterDate(new Date());
+    const experience = candidate.experience_years ? String(candidate.experience_years) : null;
+    const salaryTable = salaryPlaceholders(
+      (offer?.rndtechnosoft_offer_components ?? []).map((c) => ({ label: c.component_label, annualAmount: c.annual_amount })),
+      offer?.annual_ctc ?? null,
+    );
 
     const values: Record<string, string | null> = {
       candidate_name: candidate.full_name,
+      employee_name: candidate.full_name,
       first_name: candidate.full_name.trim().split(/\s+/)[0] || candidate.full_name,
       candidate_email: candidate.email,
+      email: candidate.email,
       candidate_phone: candidate.phone,
+      phone: candidate.phone,
       candidate_address: candidate.address,
+      address: candidate.address,
       candidate_code: candidate.candidate_code,
       candidate_id: candidate.candidate_code,
+      employee_code: candidate.candidate_code,
       job_title: designation,
-      designation: designation,
-      department: department,
-      joining_date: joiningDate,
-      annual_ctc: salaryValue,
-      annual_salary: salaryValue,
-      expected_salary: candidate.expected_salary ? formatInr(candidate.expected_salary) : null,
-      experience_years: candidate.experience_years ? String(candidate.experience_years) : null,
+      designation,
+      department: candidate.rndtechnosoft_departments?.department_name || null,
       employment_type: candidate.rndtechnosoft_employment_types?.employment_type_name || null,
+      joining_date: joiningDate,
+      expected_joining_date: candidate.expected_joining_date ? formatLetterDate(candidate.expected_joining_date) : null,
+      annual_salary: salaryValue,
+      salary: salaryValue,
+      expected_salary: candidate.expected_salary ? formatInr(candidate.expected_salary) : null,
+      experience_years: experience,
+      experience: experience ? `${experience} years` : null,
+      hiring_source: candidate.hiring_source,
       recruiter_name: recruiterName,
+      recruiter: recruiterName,
+      work_location: offer?.work_location || null,
+      reporting_manager: manager ? [manager.first_name, manager.last_name].filter(Boolean).join(' ') : null,
+      probation_period: offer?.probation_months ? `${offer.probation_months} month${offer.probation_months === 1 ? '' : 's'}` : null,
+      offer_reference: offer?.offer_code ?? null,
+      offer_expiry_date: offer?.expires_on ? formatLetterDate(offer.expires_on) : null,
+      special_terms: offer?.special_terms || null,
       company_name: companyName,
-      current_date: formatLetterDate(new Date()),
+      company_address: profileText('company_address'),
+      company_phone: profileText('primary_contact_phone'),
+      company_email: profileText('primary_contact_email'),
+      company_website: profileText('website_url'),
+      signatory_name: profileText('primary_contact_name'),
+      signatory_designation: null,
+      notice_period: null,
+      acceptance_days: null,
+      today,
+      date: today,
+      current_date: today,
+      ...salaryTable,
     };
 
     const missingFields: { key: string; label: string; current: string | null }[] = [];
-    const checkKeys: [string, string][] = [
+    for (const [k, lbl] of [
       ['designation', 'Designation / Job Title'],
       ['department', 'Department'],
       ['joining_date', 'Expected Joining Date'],
-      ['annual_ctc', 'Annual Compensation / CTC'],
-    ];
-
-    for (const [k, lbl] of checkKeys) {
-      if (!values[k]) {
-        missingFields.push({ key: k, label: lbl, current: values[k] ?? null });
-      }
+      ['annual_salary', 'Annual Compensation / CTC'],
+    ] as const) {
+      if (!values[k]) missingFields.push({ key: k, label: lbl, current: null });
     }
+
+    // The variables the chosen template uses, in the order they first appear, each with its current value.
+    const describe = new Map(HR_COMMON_PLACEHOLDERS.map((p) => [p.key, p.description]));
+    const version = template?.rndtechnosoft_document_template_versions[0];
+    const templateFields = version
+      ? [...new Set([...JSON.stringify(version.body_document ?? '').concat(version.title, version.body).matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}|"key":"([A-Za-z0-9_]+)"/g)].map((m) => m[1] ?? m[2]))]
+          .filter((key) => describe.has(key))
+          .map((key) => ({ key, label: describe.get(key) as string, value: values[key] ?? '' }))
+      : undefined;
 
     return {
       candidate: {
@@ -264,6 +382,7 @@ export class CandidateLetterDocumentsService {
       placeholders: values,
       missingFields,
       supportedPlaceholders: HR_COMMON_PLACEHOLDERS,
+      ...(templateFields ? { templateFields } : {}),
     };
   }
 
@@ -300,8 +419,12 @@ export class CandidateLetterDocumentsService {
       if (v !== null) combinedValues[k] = v;
     }
     if (dto.customValues) {
+      // Untrusted input: only known placeholders, only text, of a sane length (never keys like __proto__).
+      const known = new Set(HR_COMMON_PLACEHOLDERS.map((p) => p.key));
       for (const [k, v] of Object.entries(dto.customValues)) {
-        if (v && v.trim()) combinedValues[k] = v.trim();
+        if (!known.has(k) || typeof v !== 'string') continue;
+        if (v.length > 2000) throw new BadRequestException(`The value for {{${k}}} is too long.`);
+        if (v.trim()) combinedValues[k] = v.trim();
       }
     }
 
@@ -392,7 +515,6 @@ export class CandidateLetterDocumentsService {
           where: { id: existing.id },
           data: {
             document_title: dto.documentTitle.trim(),
-            document_status: dto.documentStatus ?? existing.document_status,
             updated_by_tenant_member_id: actor.tenantMemberId,
             updated_at: new Date(),
           },
@@ -402,7 +524,7 @@ export class CandidateLetterDocumentsService {
           await this.syncOfferForDocument(this.prisma, tenantId, candidateId, {
             id: existing.id,
             documentTitle: dto.documentTitle.trim(),
-            documentStatus: dto.documentStatus ?? existing.document_status,
+            documentStatus: existing.document_status,
             renderedTitle: renderedTitle || dto.documentTitle.trim(),
             renderedBody,
             renderedDocument: parsedDoc,
@@ -423,9 +545,11 @@ export class CandidateLetterDocumentsService {
         };
       }
 
+      assertEditable(existing.document_status);
       const newVersionNumber = existing.version_number + 1;
 
       const result = await this.prisma.$transaction(async (tx) => {
+        const nextStatus = await this.statusAfterEdit(tx, tenantId, existing, actor.tenantMemberId);
         // Create new immutable version record
         await tx.rndtechnosoft_candidate_document_versions.create({
           data: {
@@ -449,7 +573,7 @@ export class CandidateLetterDocumentsService {
           data: {
             document_title: dto.documentTitle.trim(),
             document_type: dto.documentType || existing.document_type,
-            document_status: dto.documentStatus ?? existing.document_status,
+            document_status: nextStatus,
             rendered_title: renderedTitle || dto.documentTitle.trim(),
             rendered_body: renderedBody,
             rendered_document: parsedDoc as object,
@@ -470,7 +594,7 @@ export class CandidateLetterDocumentsService {
           await this.syncOfferForDocument(tx, tenantId, candidateId, {
             id: existing.id,
             documentTitle: dto.documentTitle.trim(),
-            documentStatus: dto.documentStatus ?? existing.document_status,
+            documentStatus: nextStatus,
             renderedTitle: renderedTitle || dto.documentTitle.trim(),
             renderedBody,
             renderedDocument: parsedDoc,
@@ -519,7 +643,7 @@ export class CandidateLetterDocumentsService {
           template_version_id: dto.templateVersionId ?? null,
           document_title: dto.documentTitle.trim(),
           document_type: dto.documentType,
-          document_status: dto.documentStatus ?? 'DRAFT',
+          document_status: 'DRAFT',
           rendered_title: renderedTitle || dto.documentTitle.trim(),
           rendered_body: renderedBody,
           rendered_document: parsedDoc as object,
@@ -556,7 +680,7 @@ export class CandidateLetterDocumentsService {
         await this.syncOfferForDocument(tx, tenantId, candidateId, {
           id: newDocId,
           documentTitle: dto.documentTitle.trim(),
-          documentStatus: dto.documentStatus ?? 'DRAFT',
+          documentStatus: 'DRAFT',
           renderedTitle: renderedTitle || dto.documentTitle.trim(),
           renderedBody,
           renderedDocument: parsedDoc,
@@ -744,13 +868,37 @@ export class CandidateLetterDocumentsService {
         documentTitle: dto.documentTitle ?? 'Document',
         documentType: 'CUSTOM_HR',
         document: dto.document,
-        documentStatus: dto.documentStatus,
         layout: dto.layout,
         changelogNote: dto.changelogNote,
         expectedVersionNumber: dto.expectedVersionNumber,
       },
       actor,
     );
+  }
+
+  /** Approving (or rejecting) a letter takes an approver who is not the person who submitted it. */
+  private async assertMayDecideApproval(tenantId: string, documentId: string, memberId: string) {
+    await this.access.assertHoldsAll(tenantId, memberId, [LETTER_APPROVE_PERMISSION], 'Only someone allowed to approve offers can approve or reject a letter.');
+    const submitted = await this.prisma.rndtechnosoft_candidate_document_status_history.findFirst({
+      where: { tenant_id: tenantId, document_id: documentId, to_status: 'IN_REVIEW' },
+      orderBy: { created_at: 'desc' },
+      select: { changed_by_tenant_member_id: true },
+    });
+    if (submitted?.changed_by_tenant_member_id === memberId) {
+      throw new ForbiddenException('You submitted this letter for approval, so someone else has to approve or reject it.');
+    }
+  }
+
+  /** An edit voids an approval or a pending review, so the new wording is approved before it is sent. */
+  private async statusAfterEdit(tx: Prisma.TransactionClient, tenantId: string, doc: { id: string; document_status: string }, memberId: string) {
+    if (!APPROVAL_VOIDED_BY_EDIT.includes(doc.document_status)) return doc.document_status;
+    await tx.rndtechnosoft_candidate_document_status_history.create({
+      data: {
+        id: randomUUID(), tenant_id: tenantId, document_id: doc.id, from_status: doc.document_status, to_status: 'DRAFT',
+        reason: 'The letter was edited, so it needs approval again.', is_override: false, changed_by_tenant_member_id: memberId,
+      },
+    });
+    return 'DRAFT';
   }
 
   /**
@@ -800,6 +948,9 @@ export class CandidateLetterDocumentsService {
 
       if (['REJECTED', 'WITHDRAWN'].includes(targetStatus) && !dto.reason?.trim()) {
         throw new BadRequestException(`A reason is required when transitioning status to ${targetStatus}.`);
+      }
+      if (currentStatus === 'IN_REVIEW' && ['APPROVED', 'REJECTED'].includes(targetStatus)) {
+        await this.assertMayDecideApproval(tenantId, doc.id, actor.tenantMemberId);
       }
     }
 
@@ -911,13 +1062,125 @@ export class CandidateLetterDocumentsService {
       },
     });
 
+    const notifications = isOverride ? [] : await this.notifyApproval(tenantId, { ...doc, document_status: targetStatus }, currentStatus, updated.updated_at, dto.reason, actor);
+
     return {
       id: updated.id,
       documentStatus: updated.document_status,
       currentStatus: updated.document_status,
       status: updated.document_status,
       updatedAt: updated.updated_at,
+      notifications,
     };
+  }
+
+  /**
+   * Who to tell about an approval step: every approver (but the submitter) when
+   * a letter is submitted, and the submitter when it is approved, rejected or
+   * sent back. An email that fails is recorded by the mailer, never thrown.
+   */
+  private async notifyApproval(
+    tenantId: string,
+    doc: { id: string; candidate_id: string | null; document_title: string; document_status: string },
+    fromStatus: string,
+    at: Date,
+    reason: string | undefined,
+    actor: AuthenticatedTenantUser,
+  ) {
+    const submitted = doc.document_status === 'IN_REVIEW';
+    const decided = fromStatus === 'IN_REVIEW' && ['APPROVED', 'REJECTED', 'DRAFT'].includes(doc.document_status);
+    if (!doc.candidate_id || (!submitted && !decided)) return [];
+    const candidate = await this.prisma.rndtechnosoft_candidates.findFirst({ where: { tenant_id: tenantId, id: doc.candidate_id }, select: { full_name: true } });
+    const about = `${doc.document_title} for ${candidate?.full_name ?? 'a candidate'}`;
+
+    let recipients: { id: string; email: string }[];
+    let subject: string;
+    let text: string;
+    if (submitted) {
+      recipients = (await this.letterApprovers(tenantId)).filter((m) => m.id !== actor.tenantMemberId);
+      subject = `Letter awaiting your approval: ${candidate?.full_name ?? doc.document_title}`;
+      text = `${actor.displayName || 'A colleague'} submitted ${about} for approval. Open Onboarding > Letters awaiting approval to review it.`;
+    } else {
+      const submitter = await this.prisma.rndtechnosoft_candidate_document_status_history.findFirst({
+        where: { tenant_id: tenantId, document_id: doc.id, to_status: 'IN_REVIEW' },
+        orderBy: { created_at: 'desc' },
+        select: { changed_by: { select: { id: true, rndtechnosoft_users: { select: { email: true } } } } },
+      });
+      const member = submitter?.changed_by;
+      recipients = member && member.id !== actor.tenantMemberId ? [{ id: member.id, email: member.rndtechnosoft_users.email }] : [];
+      const outcome = doc.document_status === 'APPROVED' ? 'approved' : doc.document_status === 'REJECTED' ? 'rejected' : 'sent back for changes';
+      subject = `Letter ${outcome}: ${candidate?.full_name ?? doc.document_title}`;
+      text = `${actor.displayName || 'An approver'} ${outcome} ${about}.${reason?.trim() ? ` Note: ${reason.trim()}` : ''}${doc.document_status === 'APPROVED' ? ' It can now be sent to the candidate.' : ''}`;
+    }
+
+    const outcomes = [];
+    for (const r of recipients) {
+      outcomes.push(await this.onboardingMailer.send({
+        tenantId,
+        idempotencyKey: `letter:${doc.id}:${doc.document_status}:${at.getTime()}:${r.id}`,
+        templateCode: submitted ? 'LETTER_APPROVAL_REQUEST' : 'LETTER_APPROVAL_OUTCOME',
+        initiatedBy: actor,
+        to: r.email,
+        subject,
+        text,
+        html: `<p>${escapeHtml(text)}</p>`,
+        candidateId: doc.candidate_id,
+      }));
+    }
+    return outcomes;
+  }
+
+  /** Active members who can approve letters: they hold the approve permission and can manage documents. */
+  private async letterApprovers(tenantId: string): Promise<{ id: string; email: string }[]> {
+    const holds = (code: string) => ({
+      rndtechnosoft_tenant_member_roles: {
+        some: { tenant_id: tenantId, rndtechnosoft_roles: { role_status: 'ACTIVE', rndtechnosoft_role_permissions: { some: { rndtechnosoft_permissions: { permission_code: code } } } } },
+      },
+    });
+    const members = await this.prisma.rndtechnosoft_tenant_members.findMany({
+      where: { tenant_id: tenantId, membership_status: 'ACTIVE', archived_at: null, AND: [holds(LETTER_APPROVE_PERMISSION), holds('onboarding.documents.manage')] },
+      select: { id: true, rndtechnosoft_users: { select: { email: true } } },
+      take: 50,
+    });
+    return members.map((m) => ({ id: m.id, email: m.rndtechnosoft_users.email }));
+  }
+
+  /**
+   * Letters submitted for approval that this member may approve: not ones they
+   * submitted themselves. Empty for someone who can't approve letters.
+   */
+  async lettersAwaitingApprovalBy(tenantId: string, memberId: string) {
+    const held = await this.access.getMemberPermissions(tenantId, memberId);
+    if (!held.includes(LETTER_APPROVE_PERMISSION) || !held.includes('onboarding.documents.manage')) return [];
+    const docs = await this.prisma.rndtechnosoft_candidate_documents.findMany({
+      where: { tenant_id: tenantId, document_status: 'IN_REVIEW', candidate_id: { not: null }, rndtechnosoft_candidates: { archived_at: null } },
+      orderBy: { updated_at: 'asc' },
+      take: 100,
+      select: { id: true, candidate_id: true, document_title: true, document_type: true, updated_at: true, rndtechnosoft_candidates: { select: { full_name: true, candidate_code: true } } },
+    });
+    if (docs.length === 0) return [];
+    const submissions = await this.prisma.rndtechnosoft_candidate_document_status_history.findMany({
+      where: { tenant_id: tenantId, document_id: { in: docs.map((d) => d.id) }, to_status: 'IN_REVIEW' },
+      orderBy: { created_at: 'desc' },
+      select: { document_id: true, created_at: true, changed_by_tenant_member_id: true, changed_by: { select: { rndtechnosoft_users: { select: { display_name: true } } } } },
+    });
+    const latest = new Map<string, (typeof submissions)[number]>();
+    for (const row of submissions) if (!latest.has(row.document_id)) latest.set(row.document_id, row);
+    return docs
+      .filter((d) => latest.get(d.id)?.changed_by_tenant_member_id !== memberId)
+      .map((d) => {
+        const by = latest.get(d.id);
+        return {
+          id: d.id,
+          candidateId: d.candidate_id as string,
+          candidateName: d.rndtechnosoft_candidates?.full_name ?? '',
+          candidateCode: d.rndtechnosoft_candidates?.candidate_code ?? '',
+          documentTitle: d.document_title,
+          typeLabel: KIND_DISPLAY_NAMES[d.document_type] ?? d.document_type,
+          submittedBy: by?.changed_by?.rndtechnosoft_users.display_name ?? null,
+          submittedAt: (by?.created_at ?? d.updated_at).toISOString(),
+        };
+      });
   }
 
   /**
@@ -1050,7 +1313,9 @@ export class CandidateLetterDocumentsService {
       ? parseDocument(doc.document_type || 'OFFER_LETTER', historical.document_data)
       : ({ type: 'doc', content: [] } as DocNode);
 
+    assertEditable(doc.document_status);
     const result = await this.prisma.$transaction(async (tx) => {
+      const nextStatus = await this.statusAfterEdit(tx, tenantId, doc, actor.tenantMemberId);
       // 1. Create a brand new version snapshot
       await tx.rndtechnosoft_candidate_document_versions.create({
         data: {
@@ -1077,6 +1342,7 @@ export class CandidateLetterDocumentsService {
           rendered_body: historical.body,
           rendered_document: historical.document_data as object,
           version_number: newVersionNumber,
+          document_status: nextStatus,
           updated_by_tenant_member_id: actor.tenantMemberId,
           updated_at: new Date(),
         },
@@ -1852,9 +2118,11 @@ export class CandidateLetterDocumentsService {
         `Cannot send a document with status ${doc.document_status}. Please reopen or update the document first.`,
       );
     }
-    if (doc.document_status === 'IN_REVIEW') {
+    if (doc.document_status !== 'APPROVED' && !SENT_STATUSES.includes(doc.document_status)) {
       throw new BadRequestException(
-        'Document is currently in review. It must be approved before sending it to the candidate.',
+        doc.document_status === 'IN_REVIEW'
+          ? 'This letter is waiting for approval. It can be sent once it is approved.'
+          : 'Submit this letter for approval first. It can be sent once someone else approves it.',
       );
     }
 

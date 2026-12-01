@@ -14,6 +14,8 @@ import { CANDIDATE_STATUS_LABELS, CandidateStatus } from './onboarding-workflow'
 import { formatLetterDate } from '@/modules/documents/document-templates';
 import {
   COLLECTING_STATUSES,
+  documentStageOf,
+  UPLOAD_LINK_STATUSES,
   DEFAULT_DOCUMENT_DEFINITIONS,
   DOCUMENT_TYPE_LABELS,
   DOCUMENT_TYPES,
@@ -474,7 +476,7 @@ export class CandidateDocumentsService {
     return {
       candidateStatus: status,
       canChange: !candidate.archived_at && !DOCUMENTS_CLOSED.includes(status),
-      canSendLink: !candidate.archived_at && COLLECTING_STATUSES.includes(status),
+      canSendLink: !candidate.archived_at && UPLOAD_LINK_STATUSES.includes(status),
       link: { sentAt: candidate.document_link_sent_at, expiresAt: candidate.document_link_expires_at },
       counts: {
         required: items.filter((i) => i.isRequired).length,
@@ -924,8 +926,8 @@ export class CandidateDocumentsService {
     const candidate = await this.prisma.rndtechnosoft_candidates.findFirst({ where: { tenant_id: tenantId, id } });
     if (!candidate) throw new NotFoundException('Candidate not found.');
     if (candidate.archived_at) throw new ConflictException('Restore the candidate before sending them a link.');
-    if (!COLLECTING_STATUSES.includes(candidate.candidate_status as CandidateStatus)) {
-      throw new ConflictException('The upload link is sent once the candidate has accepted their offer.');
+    if (!UPLOAD_LINK_STATUSES.includes(candidate.candidate_status as CandidateStatus)) {
+      throw new ConflictException('The upload link is sent once the candidate has been selected.');
     }
     const requests = await this.prisma.rndtechnosoft_candidate_document_requests.findMany({
       where: { tenant_id: tenantId, candidate_id: id },
@@ -1122,7 +1124,7 @@ export class CandidateDocumentsService {
       { via: 'CANDIDATE', ip: meta.ip?.slice(0, 64) ?? null, userAgent: meta.userAgent?.slice(0, 300) ?? null },
       uploadMeta,
       (locked) => {
-        if (locked.archived_at || !COLLECTING_STATUSES.includes(locked.candidate_status as CandidateStatus) || locked.document_token_hash !== hashToken(token)) {
+        if (locked.archived_at || !UPLOAD_LINK_STATUSES.includes(locked.candidate_status as CandidateStatus) || locked.document_token_hash !== hashToken(token)) {
           throw new NotFoundException('This upload link is not valid.');
         }
       },
@@ -1372,31 +1374,7 @@ export class CandidateDocumentsService {
   /** While documents are being collected, moves the candidate to where their required documents stand. */
   private async syncStage(tx: Tx, tenantId: string, candidateId: string, from: CandidateStatus, actorMemberId: string | null) {
     if (!COLLECTING_STATUSES.includes(from)) return;
-    const requests = await tx.rndtechnosoft_candidate_document_requests.findMany({
-      where: { tenant_id: tenantId, candidate_id: candidateId },
-      select: {
-        is_required: true,
-        min_files: true,
-        max_files: true,
-        slots: true,
-        requires_front_back: true,
-        rndtechnosoft_candidate_document_files: {
-          select: { id: true, version_number: true, review_status: true, slot_name: true, replaced_file_id: true },
-        },
-      },
-    });
-
-    const to = documentStage(
-      requests.map((r) => ({
-        isRequired: r.is_required,
-        state: requestState(r.rndtechnosoft_candidate_document_files, {
-          minFiles: r.min_files,
-          maxFiles: r.max_files,
-          slots: r.slots as string[] | null,
-          requiresFrontBack: r.requires_front_back,
-        }),
-      })),
-    ) ?? 'OFFER_ACCEPTED';
+    const to = (await documentStageOf(tx, tenantId, candidateId)) ?? 'OFFER_ACCEPTED';
 
     if (to === from) return;
     await this.candidates.setStatus(tx, tenantId, candidateId, from, to, {
@@ -1452,7 +1430,7 @@ export class CandidateDocumentsService {
     if (host.kind === 'foreign' || host.kind === 'unknown' || (host.kind === 'tenant' && host.tenantId !== candidate.tenant_id)) throw invalid;
     const modules = await this.access.getModuleStates(candidate.tenant_id);
     if (!modules.HRMS) throw invalid;
-    if (candidate.archived_at || !COLLECTING_STATUSES.includes(candidate.candidate_status as CandidateStatus)) throw invalid;
+    if (candidate.archived_at || !UPLOAD_LINK_STATUSES.includes(candidate.candidate_status as CandidateStatus)) throw invalid;
     if (!candidate.document_link_expires_at || candidate.document_link_expires_at < new Date()) {
       throw new NotFoundException('This upload link has expired. Ask the company to send you a new one.');
     }
@@ -1461,7 +1439,7 @@ export class CandidateDocumentsService {
 
   private async notifyRejected(tenantId: string, candidateId: string, fileId: string, label: string, reason: string, initiatedBy: AuthenticatedTenantUser): Promise<OnboardingSendOutcome[]> {
     const candidate = await this.prisma.rndtechnosoft_candidates.findFirstOrThrow({ where: { tenant_id: tenantId, id: candidateId } });
-    if (!candidate.document_link_sent_at || !COLLECTING_STATUSES.includes(candidate.candidate_status as CandidateStatus)) return [];
+    if (!candidate.document_link_sent_at || !UPLOAD_LINK_STATUSES.includes(candidate.candidate_status as CandidateStatus)) return [];
     const company = await this.offers.companyName(tenantId);
     const text = `Dear ${candidate.full_name}, the ${label} you uploaded could not be accepted: ${reason}. Please upload a new copy using the personal link from our earlier email.`;
     return [

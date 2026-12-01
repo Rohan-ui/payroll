@@ -330,13 +330,14 @@ describe('HRMS onboarding in a tenant workspace', () => {
       expect(rebooked.body.data.candidate.interviews.filter((i: { status: string }) => i.status === 'SCHEDULED')[0].roundNumber).toBe(1);
     });
 
-    it('takes feedback only from the panel, after the start, and then the interview counts as held', async () => {
+    it('takes feedback from any interviewer after the start, adds one not on the panel to it, and then the interview counts as held', async () => {
       const early = await call('post', `/onboarding/interviews/${ids.interview}/feedback`, interviewer.token, { rating: 4, recommendation: 'YES' });
       expect([early.status, early.body.message]).toEqual([409, 'This interview has not started yet.']);
       await hold(ids.interview);
 
-      const notOnPanel = await asA('post', `/onboarding/interviews/${ids.interview}/feedback`, { rating: 4, recommendation: 'YES' });
-      expect(notOnPanel.status).toBe(403);
+      // Without the feedback permission, or from another workspace, nothing is recorded.
+      expect((await call('post', `/onboarding/interviews/${ids.interview}/feedback`, outsider.token, { rating: 4, recommendation: 'YES' })).status).toBe(403);
+      expect((await asB('post', `/onboarding/interviews/${ids.interview}/feedback`, { rating: 4, recommendation: 'YES' })).status).toBe(404);
       expect((await call('post', `/onboarding/interviews/${ids.interview}/feedback`, interviewer.token, { rating: 9, recommendation: 'YES' })).status).toBe(400);
 
       const given = await call('post', `/onboarding/interviews/${ids.interview}/feedback`, interviewer.token, { rating: 4, recommendation: 'YES', notes: 'Solid system design' });
@@ -344,6 +345,16 @@ describe('HRMS onboarding in a tenant workspace', () => {
       expect(given.body.data.candidate.status).toBe('INTERVIEW_COMPLETED');
       const round = given.body.data.candidate.interviews.find((i: { id: string }) => i.id === ids.interview);
       expect(round).toMatchObject({ status: 'COMPLETED', panel: [{ rating: 4, recommendation: 'YES', notes: 'Solid system design' }] });
+
+      // The admin was not on the panel: their feedback adds them to it, next to the interviewer's.
+      const extra = await asA('post', `/onboarding/interviews/${ids.interview}/feedback`, { rating: 3, recommendation: 'NO' });
+      expect(extra.status).toBe(200);
+      const panel = extra.body.data.candidate.interviews.find((i: { id: string }) => i.id === ids.interview).panel as { memberId: string; rating: number }[];
+      expect(panel).toHaveLength(2);
+      expect(panel.find((p) => p.memberId === a.memberId)).toMatchObject({ rating: 3, recommendation: 'NO' });
+      // Giving it again updates the same entry rather than adding another.
+      const again = await asA('post', `/onboarding/interviews/${ids.interview}/feedback`, { rating: 4, recommendation: 'YES' });
+      expect(again.body.data.candidate.interviews.find((i: { id: string }) => i.id === ids.interview).panel).toHaveLength(2);
     });
 
     it('lets only members allowed to decide select a candidate, once', async () => {
@@ -363,6 +374,8 @@ describe('HRMS onboarding in a tenant workspace', () => {
       const first = await asA('post', `/onboarding/candidates/${ids.rounds}/interviews`, interview());
       await hold(first.body.data.interviewId);
       expect((await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/complete`)).body.data.candidate.status).toBe('INTERVIEW_COMPLETED');
+      expect((await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/decision`, { decision: 'ADVANCE' })).status).toBe(409);
+      await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/feedback`, { rating: 4, recommendation: 'YES' });
       const advance = await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/decision`, { decision: 'ADVANCE' });
       expect(advance.body.data.candidate.status).toBe('INTERVIEW_COMPLETED');
       const second = await asA('post', `/onboarding/candidates/${ids.rounds}/interviews`, interview({ roundName: 'Culture fit', interviewType: 'PHONE', meetingLink: undefined }));

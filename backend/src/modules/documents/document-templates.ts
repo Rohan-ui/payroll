@@ -56,6 +56,7 @@ export const TABLE_KINDS: Partial<Record<string, string>> = {
 
 export const HR_COMMON_PLACEHOLDERS: { key: string; description: string; sample: string }[] = [
   { key: 'candidate_name', description: "The candidate's full name", sample: 'Priya Rao' },
+  { key: 'first_name', description: "The candidate's first name, for the greeting", sample: 'Priya' },
   { key: 'candidate_id', description: 'The candidate reference ID', sample: 'CAN-2026-100042' },
   { key: 'candidate_code', description: 'The candidate reference code', sample: 'CAN-2026-100042' },
   { key: 'candidate_email', description: "The candidate's email", sample: 'priya.rao@example.com' },
@@ -78,6 +79,10 @@ export const HR_COMMON_PLACEHOLDERS: { key: string; description: string; sample:
   { key: 'recruiter_name', description: 'The recruiter handling onboarding', sample: 'Ravi Shah' },
   { key: 'recruiter', description: 'The recruiter handling onboarding', sample: 'Ravi Shah' },
   { key: 'probation_period', description: 'The probation duration', sample: '3 months' },
+  { key: 'notice_period', description: 'The notice period for resignation', sample: '2 months' },
+  { key: 'acceptance_days', description: 'Days the candidate has to accept the offer', sample: '7' },
+  { key: 'signatory_name', description: 'Who signs the letter for the company', sample: 'Ravi Shah' },
+  { key: 'signatory_designation', description: "The signatory's designation", sample: 'Founder' },
   { key: 'experience', description: 'Total years of experience', sample: '1.0 years' },
   { key: 'experience_years', description: 'Total years of experience', sample: '1.0' },
   { key: 'hiring_source', description: 'Where the candidate was sourced', sample: 'LINKEDIN' },
@@ -129,7 +134,6 @@ export const EXIT_PLACEHOLDERS: { key: string; description: string; sample: stri
   { key: 'separation_type', description: 'How the employment ended (resignation, termination…)', sample: 'resignation' },
   { key: 'exit_reference', description: 'The reference of the exit', sample: 'EMP-0142/EXIT/2026' },
   { key: 'employment_duration', description: 'How long they worked here', sample: '4 years 7 months' },
-  { key: 'signatory_name', description: 'The person who generated the letter', sample: 'Priya Nair' },
 ];
 const EXIT_LETTER_PLACEHOLDERS = [...HR_COMMON_PLACEHOLDERS, ...EXIT_PLACEHOLDERS];
 
@@ -276,4 +280,60 @@ export function formatAmount(amount: Prisma.Decimal, currency: string): string {
 /** A date column (YYYY-MM-DD at UTC midnight) as "1 November 2026". */
 export function formatLetterDate(date: Date): string {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+}
+
+/** An amount as it is written in a pay table: Indian grouping, no currency, paise only when there are some (13,000 or 4,860.50). */
+export function formatInrFigure(amount: Prisma.Decimal): string {
+  const text = formatInr(amount).replace(/^INR /, '');
+  return text.endsWith('.00') ? text.slice(0, -3) : text;
+}
+
+type PayLine = { label: string; annualAmount: Prisma.Decimal };
+const isEmployerShare = (label: string) => /\b(employer|company)\b/i.test(label) && /\b(pf|provident|esi|esic)\b/i.test(label);
+const isEmployeeDeduction = (label: string) =>
+  (/\bemployee\b/i.test(label) && /\b(pf|provident|esi|esic)\b/i.test(label)) || /professional\s*tax|\bp\.?t\.?\b/i.test(label);
+
+/**
+ * The salary-table placeholders (Annexure A) from an offer's annual pay lines,
+ * as monthly figures with their annual twins. Lines are recognised by name:
+ * employer PF/ESIC are company contributions (B), employee PF/ESIC and
+ * professional tax are deductions (C), everything else is gross income (A).
+ * Only what the pay lines show is filled; the rest is left for the letter's
+ * author to enter. Decimal arithmetic throughout.
+ */
+export function salaryPlaceholders(lines: PayLine[], annualCtc: Prisma.Decimal | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  const monthly = (annual: Prisma.Decimal) => annual.div(12).toDecimalPlaces(2);
+  const put = (key: string, annual: Prisma.Decimal) => {
+    out[key] = formatInrFigure(monthly(annual));
+    out[`${key}_annual`] = formatInrFigure(annual);
+  };
+  const sum = (rows: PayLine[]) => rows.reduce((total, row) => total.add(row.annualAmount), new Prisma.Decimal(0));
+  const find = (rows: PayLine[], pattern: RegExp) => rows.filter((row) => pattern.test(row.label));
+
+  const employer = lines.filter((l) => isEmployerShare(l.label));
+  const deductions = lines.filter((l) => !isEmployerShare(l.label) && isEmployeeDeduction(l.label));
+  const earnings = lines.filter((l) => !employer.includes(l) && !deductions.includes(l));
+
+  for (const [key, rows] of [
+    ['basic_salary', find(earnings, /\bbasic\b/i)],
+    ['hra', find(earnings, /house\s*rent|\bhra\b/i)],
+    ['special_allowance', find(earnings, /\bspecial\b/i)],
+    ['pf_employer', find(employer, /\b(pf|provident)\b/i)],
+    ['esic_employer', find(employer, /\besic?\b/i)],
+    ['pf_employee', find(deductions, /\b(pf|provident)\b/i)],
+    ['esic_employee', find(deductions, /\besic?\b/i)],
+    ['pt', find(deductions, /professional\s*tax|\bp\.?t\.?\b/i)],
+  ] as const) {
+    if (rows.length) put(key, sum([...rows]));
+  }
+  if (earnings.length) put('gross_salary', sum(earnings));
+  if (employer.length) put('total_b', sum(employer));
+  if (deductions.length) put('total_c', sum(deductions));
+  if (earnings.length) put('net_salary', sum(earnings).sub(sum(deductions)));
+  if (annualCtc) {
+    out.monthly_ctc = formatInrFigure(monthly(annualCtc));
+    out.annual_ctc = formatInrFigure(annualCtc);
+  }
+  return out;
 }

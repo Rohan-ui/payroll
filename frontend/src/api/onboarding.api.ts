@@ -149,8 +149,21 @@ export interface LinkedEmployeeSummary {
 
 /** An address as the candidate entered it. */
 export interface FormAddress { addressLine1: string; addressLine2?: string | null; city: string; stateRegion?: string | null; postalCode?: string | null; countryCode: string }
-export interface FormEducation { qualification: string; institution: string; university?: string | null; passingYear?: number | null; score?: string | null }
-export interface FormExperience { companyName: string; designation: string; startDate?: string | null; endDate?: string | null; isCurrent?: boolean; lastSalary?: string | null; responsibilities?: string | null }
+export type EducationLevel = 'TENTH' | 'TWELFTH' | 'DIPLOMA' | 'GRADUATION' | 'POST_GRADUATION' | 'OTHER';
+export interface FormEducation {
+  qualification: string; institution: string; university?: string | null; passingYear?: number | null; score?: string | null;
+  level?: EducationLevel | null; studyMode?: 'REGULAR' | 'PART_TIME' | null; passingMonth?: number | null; attempts?: number | null;
+}
+export interface FormExperience { companyName: string; designation: string; startDate?: string | null; endDate?: string | null; isCurrent?: boolean; lastSalary?: string | null; responsibilities?: string | null; leavingReason?: string | null }
+export interface FormLanguage { name: string; canSpeak?: boolean; canRead?: boolean; canWrite?: boolean }
+export type MaritalStatus = 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED' | 'UNDISCLOSED';
+/** The walk-in interview form's own questions, beside the basics. */
+export interface WalkInAnswers {
+  maritalStatus: MaritalStatus | null; nativePlace: string | null; currentLocation: string | null; whatsappPhone: string | null;
+  hasMajorIllness: boolean | null; isSmoker: boolean | null; isAlcoholConsumer: boolean | null; isDifferentlyAbled: boolean | null; hasPoliceRecord: boolean | null;
+  hasAcademicGap: boolean | null; backlogCount: number | null; reportsToDesignation: string | null; reportsToName: string | null; directReportsCount: number | null;
+  currentFixedSalary: string | null; currentVariablePay: string | null; currentTotalSalary: string | null; careerGapDetails: string | null;
+}
 export interface FormReference { name: string; relationship?: string | null; companyName?: string | null; phone?: string | null; email?: string | null }
 
 /** What the candidate submitted, and the eligibility decision, for HR's review. */
@@ -160,8 +173,9 @@ export interface CandidateFormReview {
     fullName: string; email: string; phone: string | null; alternatePhone: string | null; dateOfBirth: string | null; genderCode: string | null;
     totalExperienceYears: string | null; expectedSalary: string | null; noticePeriodDays: number | null; lastWorkingDate: string | null; skills: string | null;
     emergencyContactName: string | null; emergencyContactRelationship: string | null; emergencyContactPhone: string | null; additionalInformation: string | null;
-  };
+  } & Partial<WalkInAnswers>;
   addresses: { CURRENT: FormAddress | null; PERMANENT: FormAddress | null };
+  languages?: FormLanguage[];
   education: FormEducation[];
   experience: FormExperience[];
   references: FormReference[];
@@ -458,7 +472,7 @@ export interface InterviewListItem {
   meetingLink: string | null;
   status: InterviewStatus;
   decision: 'ADVANCE' | 'SELECT' | 'REJECT' | null;
-  panel: { memberId: string; name: string; feedbackSubmitted: boolean }[];
+  panel: { memberId: string; name: string; feedbackSubmitted: boolean; rating?: number | null; recommendation?: InterviewPanelist['recommendation']; notes?: string | null; submittedAt?: string | null }[];
   isMine: boolean;
 }
 
@@ -473,8 +487,56 @@ export interface OnboardingSummary {
   joiningSoon: { count: number; from: string; to: string };
   offersAwaitingApproval: number;
   myApprovalsDue: number;
+  /** Letters (LOA, NDA...) submitted for approval that the viewer may approve. */
+  myLetterApprovalsDue: number;
   offersAwaitingResponse: number;
   candidatesWithDocumentsToVerify: number;
+}
+
+export interface TaskTemplate {
+  id: string;
+  title: string;
+  instructions: string;
+  durationHours: number;
+  allowsFile: boolean;
+  allowsLink: boolean;
+  allowsText: boolean;
+  status: 'ACTIVE' | 'ARCHIVED';
+  updatedAt: string;
+}
+export type TaskTemplateInput = Omit<TaskTemplate, 'id' | 'updatedAt' | 'status'> & { status?: TaskTemplate['status'] };
+
+export type CandidateTaskStatus = 'SENT' | 'OVERDUE' | 'SUBMITTED' | 'REVIEWED' | 'CANCELLED';
+export interface CandidateTask {
+  id: string;
+  candidateId: string;
+  templateId: string | null;
+  title: string;
+  instructions: string;
+  allows: { file: boolean; link: boolean; text: boolean };
+  status: CandidateTaskStatus;
+  dueAt: string;
+  /** False when the email with the link could not go out; it can be sent again. */
+  emailed: boolean;
+  sentBy: string | null;
+  submittedAt: string | null;
+  answer: { text: string | null; link: string | null; file: { name: string; sizeBytes: number | null; contentType: string | null } | null } | null;
+  rating: number | null;
+  reviewNotes: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  cancelReason: string | null;
+}
+
+export interface LetterAwaitingApproval {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  candidateCode: string;
+  documentTitle: string;
+  typeLabel: string;
+  submittedBy: string | null;
+  submittedAt: string;
 }
 
 export interface ScheduleInterviewInput {
@@ -855,8 +917,12 @@ export const onboardingApi = {
   // ── Candidate Generated & Editable Letter Documents ───────────
   listAvailableTemplates: (kind?: string) =>
     apiClient.get<Envelope<AvailableTemplateSummary[]>>(`${BASE}/templates${qs({ kind })}`).then((r) => r.data),
-  getCandidatePlaceholders: (candidateId: string) =>
-    apiClient.get<Envelope<CandidatePlaceholderInfo>>(`${BASE}/candidates/${candidateId}/letter-placeholders`).then((r) => r.data),
+  /** With a template, also the variables that template uses, each with its current value. */
+  getCandidatePlaceholders: (candidateId: string, templateId?: string) =>
+    apiClient.get<Envelope<CandidatePlaceholderInfo>>(`${BASE}/candidates/${candidateId}/letter-placeholders${qs({ templateId })}`).then((r) => r.data),
+  /** Adds the standard offer letter, letter of appointment and NDA as templates, skipping any already set up. */
+  installStandardTemplates: () =>
+    apiClient.post<Envelope<{ created: { id: string; kind: string; name: string }[]; skipped: string[] }>>(`${BASE}/templates/standard`, {}).then((r) => r.data),
   generateLetterDocument: (candidateId: string, payload: GenerateCandidateDocumentPayload) =>
     apiClient.post<Envelope<GeneratedDocumentResponse>>(`${BASE}/candidates/${candidateId}/letter-documents/generate`, payload).then((r) => r.data),
   listCandidateLetterDocuments: (candidateId: string) =>
@@ -899,6 +965,20 @@ export const onboardingApi = {
   downloadLetterDocx: (candidateId: string, docId: string) =>
     fetchFile(`/api/v1${BASE}/candidates/${candidateId}/letter-documents/${docId}/docx`),
 
+  // Take-home tasks
+  listTaskTemplates: () => apiClient.get<Envelope<TaskTemplate[]>>(`${BASE}/task-templates`).then((r) => r.data),
+  createTaskTemplate: (input: TaskTemplateInput) => apiClient.post<Envelope<TaskTemplate>>(`${BASE}/task-templates`, input).then((r) => r.data),
+  updateTaskTemplate: (id: string, input: TaskTemplateInput) => apiClient.put<Envelope<TaskTemplate>>(`${BASE}/task-templates/${id}`, input).then((r) => r.data),
+  candidateTasks: (candidateId: string) => apiClient.get<Envelope<CandidateTask[]>>(`${BASE}/candidates/${candidateId}/tasks`).then((r) => r.data),
+  sendTask: (candidateId: string, input: { templateId: string; dueAt?: string }) =>
+    apiClient.post<Envelope<{ task: CandidateTask; notifications: EmailOutcome[] }>>(`${BASE}/candidates/${candidateId}/tasks`, input).then((r) => r.data),
+  resendTask: (taskId: string) => apiClient.post<Envelope<{ task: CandidateTask; notifications: EmailOutcome[] }>>(`${BASE}/tasks/${taskId}/resend`, {}).then((r) => r.data),
+  cancelTask: (taskId: string, reason: string) => apiClient.post<Envelope<CandidateTask>>(`${BASE}/tasks/${taskId}/cancel`, { reason }).then((r) => r.data),
+  reviewTask: (taskId: string, input: { rating: number; notes?: string }) => apiClient.post<Envelope<CandidateTask>>(`${BASE}/tasks/${taskId}/review`, input).then((r) => r.data),
+  taskFileUrl: (taskId: string) => `/api/v1${BASE}/tasks/${taskId}/file`,
+  /** Letters submitted for approval that the viewer may approve (not ones they submitted). */
+  lettersAwaitingApproval: () =>
+    apiClient.get<Envelope<LetterAwaitingApproval[]>>(`${BASE}/letter-documents/awaiting-approval`).then((r) => r.data),
   // Status transitions & history
   changeDocumentStatus: (candidateId: string, docId: string, payload: { newStatus: string; reason?: string; isOverride?: boolean }) =>
     apiClient.post<Envelope<{ id: string; documentStatus: string; updatedAt: string }>>(`${BASE}/candidates/${candidateId}/letter-documents/${docId}/status`, payload).then((r) => r.data),
@@ -1119,9 +1199,9 @@ export interface AvailableTemplateSummary {
   kind: string;
   kindLabel: string;
   category: string;
-  description: string;
-  versionNumber: number;
-  updatedAt: string;
+  description?: string;
+  latestVersionNumber: number | null;
+  updatedAt?: string;
   hasWording: boolean;
   letterheadId: string | null;
   pageSize: string;
@@ -1130,8 +1210,10 @@ export interface AvailableTemplateSummary {
 }
 
 export interface CandidatePlaceholderInfo {
-  placeholders: Record<string, string>;
-  missingFields: { key: string; label: string; description: string }[];
+  placeholders: Record<string, string | null>;
+  missingFields: { key: string; label: string; current?: string | null }[];
+  /** The chosen template's variables, in the order they appear, with the value each will get. */
+  templateFields?: { key: string; label: string; value: string }[];
 }
 
 export interface GenerateCandidateDocumentPayload {
@@ -1165,7 +1247,6 @@ export interface SaveCandidateDocumentPayload {
   documentTitle: string;
   documentType: string;
   document: LetterDocument | Record<string, unknown>;
-  documentStatus?: string;
   layout?: {
     letterheadId?: string | null;
     pageSize?: 'A4' | 'LETTER';

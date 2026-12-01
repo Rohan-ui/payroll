@@ -192,6 +192,8 @@ describe('HRMS onboarding offers', () => {
       await prisma.rndtechnosoft_interview_panelists.deleteMany({ where: scope });
       await prisma.rndtechnosoft_interviews.deleteMany({ where: scope });
       await prisma.rndtechnosoft_candidate_events.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_candidate_document_files.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_candidate_document_requests.deleteMany({ where: scope });
       await prisma.rndtechnosoft_candidates.deleteMany({ where: scope });
       await prisma.rndtechnosoft_departments.deleteMany({ where: scope });
       await prisma.rndtechnosoft_user_sessions.deleteMany({ where: { user_id: { in: userIds } } });
@@ -219,8 +221,8 @@ describe('HRMS onboarding offers', () => {
 
   describe('templates', () => {
     it('refuses unknown or broken placeholders, and makes a new template a draft', async () => {
-      const unknown = await asA('post', '/documents/templates', { kind: 'OFFER_LETTER', name: 'Standard', title: 'Offer', body: 'Hello {{first_name}}' });
-      expect([unknown.status, unknown.body.message]).toEqual([400, "These placeholders don't exist: {{first_name}}. Use only the ones listed."]);
+      const unknown = await asA('post', '/documents/templates', { kind: 'OFFER_LETTER', name: 'Standard', title: 'Offer', body: 'Hello {{favourite_colour}}' });
+      expect([unknown.status, unknown.body.message]).toEqual([400, "These placeholders don't exist: {{favourite_colour}}. Use only the ones listed."]);
       expect((await asA('post', '/documents/templates', { kind: 'OFFER_LETTER', name: 'Standard', title: 'Offer', body: 'Hello {{candidate_name}' })).status).toBe(400);
       expect((await asA('post', '/documents/templates', { kind: 'INVALID_KIND', name: 'Later', title: 'x', body: 'y' })).status).toBe(400);
       expect((await call('post', '/documents/templates', viewer.token, { kind: 'OFFER_LETTER', name: 'x', title: 'x', body: 'y' })).status).toBe(403);
@@ -401,6 +403,23 @@ describe('HRMS onboarding offers', () => {
 
       expect((await publicCall('post', `${links.main}/accept`, LOCAL, { typedName: 'Priya Main', confirm: true })).status).toBe(409);
       expect((await publicCall('post', `${links.main}/decline`, LOCAL, {})).status).toBe(409);
+    });
+
+    it('moves a candidate whose documents were already verified straight to ready to join on accepting', async () => {
+      const candidate = await selectedCandidate('docs-first');
+      expect((await asA('post', `/onboarding/candidates/${candidate}/documents`, { items: [{ type: 'RESUME', isRequired: true }] })).status).toBe(201);
+      const asked = (await asA('get', `/onboarding/candidates/${candidate}/documents`)).body.data.requests[0];
+      const pdf = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');
+      const uploaded = await request(app.getHttpServer()).post(`${API}/onboarding/candidates/${candidate}/documents/${asked.id}/files`)
+        .set('Host', LOCAL).set('Authorization', `Bearer ${a.token}`).attach('file', pdf, { filename: 'cv.pdf', contentType: 'application/pdf' });
+      expect(uploaded.status).toBe(201);
+      const file = (await asA('get', `/onboarding/candidates/${candidate}/documents`)).body.data.requests[0].files[0];
+      expect((await asA('post', `/onboarding/candidates/${candidate}/documents/files/${file.id}/verify`)).status).toBe(200);
+      expect((await asA('get', `/onboarding/candidates/${candidate}`)).body.data.status).toBe('SELECTED');
+
+      const { token } = await sentOffer(candidate);
+      expect((await publicCall('post', `${token}/accept`, LOCAL, { typedName: 'Priya Docs-first', confirm: true })).status).toBe(200);
+      expect((await asA('get', `/onboarding/candidates/${candidate}`)).body.data.status).toBe('READY_TO_JOIN');
     });
 
     it('records a decline, and the candidate moves to offer declined', async () => {

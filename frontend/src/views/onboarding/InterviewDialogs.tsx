@@ -260,7 +260,7 @@ export const FeedbackDialog: React.FC<{ interview: CandidateInterview; onClose: 
   return (
     <Dialog
       title={`Your feedback: round ${interview.roundNumber}`}
-      description="Only you can record your feedback. It can be changed until a decision is made."
+      description={`${interview.isMine ? '' : 'You aren’t on this round’s panel; saving adds you to it. '}Only you can change your feedback, until a decision is made.`}
       onClose={onClose}
       footer={
         <>

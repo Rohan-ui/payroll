@@ -5,7 +5,7 @@ import { cn } from '../../utils/cn';
 import { OnboardingDashboard } from './OnboardingDashboard';
 import { CandidatesList } from './CandidatesList';
 import { CandidateForm } from './CandidateForm';
-import { CandidateDetailView } from './CandidateDetailView';
+import { CandidateDetailView, type CandidateTab } from './CandidateDetailView';
 import { InterviewsView } from './InterviewsView';
 import { OffersList } from './OffersList';
 import { OfferDetailView } from './OfferDetailView';
@@ -37,6 +37,7 @@ export const OnboardingView: React.FC = () => {
   const [tab, setTab] = useState<Tab>(tabFromUrl);
   const [filters, setFilters] = useState<CandidateListQuery>(EMPTY_FILTERS);
   const [openCandidateId, setOpenCandidateId] = useState<string | null>(null);
+  const [openCandidateTab, setOpenCandidateTab] = useState<CandidateTab | undefined>(undefined);
   const [form, setForm] = useState<{ candidate: CandidateDetail | null } | null>(null);
   const [openOfferId, setOpenOfferId] = useState<string | null>(null);
   const [offerEditor, setOfferEditor] = useState<{ candidateId: string; candidateName: string; offer?: OfferDetail } | null>(null);
@@ -79,8 +80,9 @@ export const OnboardingView: React.FC = () => {
     setTab('candidates');
   };
 
-  const openCandidate = (id: string) => {
+  const openCandidate = (id: string, tab?: CandidateTab) => {
     setOpenOfferId(null);
+    setOpenCandidateTab(tab);
     setOpenCandidateId(id);
   };
 
@@ -107,7 +109,7 @@ export const OnboardingView: React.FC = () => {
         meta={meta}
         onBack={() => setOpenOfferId(null)}
         onEdit={(offer) => setOfferEditor({ candidateId: offer.candidate.id, candidateName: offer.candidate.name, offer })}
-        onOpenCandidate={openCandidate}
+        onOpenCandidate={(id) => openCandidate(id)}
       />
     );
   }
@@ -120,7 +122,7 @@ export const OnboardingView: React.FC = () => {
         onCancel={() => setForm(null)}
         onSaved={(saved) => {
           setForm(null);
-          setOpenCandidateId(saved.id);
+          openCandidate(saved.id);
         }}
         onRefreshMeta={loadMeta}
       />
@@ -131,6 +133,7 @@ export const OnboardingView: React.FC = () => {
     return (
       <CandidateDetailView
         candidateId={openCandidateId}
+        initialTab={openCandidateTab}
         meta={meta}
         onBack={() => setOpenCandidateId(null)}
         onEdit={(candidate) => setForm({ candidate })}
@@ -198,7 +201,7 @@ export const OnboardingView: React.FC = () => {
           />
         )}
         {currentTab === 'candidates' && <CandidatesList filters={filters} onFiltersChange={setFilters} meta={meta} onOpen={setOpenCandidateId} />}
-        {currentTab === 'interviews' && <InterviewsView onOpenCandidate={setOpenCandidateId} />}
+        {currentTab === 'interviews' && <InterviewsView onOpenCandidate={(id) => openCandidate(id)} />}
         {currentTab === 'offers' && (
           <OffersList
             awaitingMyApproval={awaitingMyApproval}
