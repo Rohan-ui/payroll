@@ -67,7 +67,7 @@ beforeEach(() => {
       if (url === '/api/v1/documents/templates') return json({ success: true, data: [{ id: 't1', kind: 'OFFER_LETTER', name: 'Standard', isArchived: false, approvedVersion: null, draftVersion: { id: 'tv1', number: 1 } }] });
       if (url === '/api/v1/documents/templates/t1') return json({ success: true, data: TEMPLATE });
       if (url === '/api/v1/documents/templates/t1/draft') return json({ success: true, data: TEMPLATE });
-      if (url === '/api/v1/onboarding/templates') return json({ success: true, data: [{ id: 't1', kind: 'OFFER_LETTER', name: 'Standard', isArchived: false, approvedVersion: { id: 'tv2', number: 2, title: 'Offer' }, draftVersion: null }] });
+      if (url === '/api/v1/onboarding/templates?kind=OFFER_LETTER') return json({ success: true, data: [{ id: 't1', kind: 'OFFER_LETTER', name: 'Standard', isArchived: false, approvedVersion: { id: 'tv2', number: 2, title: 'Offer' }, draftVersion: null }] });
       if (url === '/api/v1/onboarding/offers/o1') return json({ success: true, data: OFFER });
       return json({ success: true, data: [] });
     }),
