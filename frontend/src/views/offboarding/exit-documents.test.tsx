@@ -101,11 +101,21 @@ describe('exit documents', () => {
     expect(buttons(/^Regenerate$/)).toHaveLength(0);
     expect(buttons(/Issue…/)[0].disabled).toBe(true);
     expect(container.textContent).toContain('Can be issued once the exit is complete');
+    expect(container.textContent).toContain('Nothing is holding it up: complete the exit above.');
     await act(async () => root.unmount());
     root = createRoot(container);
     await render(true);
     await click(buttons(/Issue…/)[0]);
     expect(document.body.textContent).toContain('Issue Sneha Patil’s experience letter?');
+  });
+
+  it('says what still stops the exit being completed, next to the letter', async () => {
+    granted = new Set(['offboarding.view', 'offboarding.documents.issue']);
+    documents = [experience()];
+    await act(async () => root.render(<ExitDocumentsPanel separationId="s1" employeeName="Sneha Patil" isCompleted={false} completionBlockers={['The last working day, 2026-12-31, hasn’t come yet.']} />));
+    await settle();
+    expect(buttons(/Issue…/)[0].disabled).toBe(true);
+    expect(container.textContent).toContain('Still to do before it can be completed: The last working day, 2026-12-31, hasn’t come yet.');
   });
 
   it('shows an issued document without ways to change it', async () => {

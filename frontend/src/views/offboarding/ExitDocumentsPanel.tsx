@@ -32,7 +32,7 @@ export function missingAdvice(keys: string[], employeeName: string): string[] {
  * regenerate it while it is a draft, and issue it. An issued document never
  * changes. Files come only through the session.
  */
-export const ExitDocumentsPanel: React.FC<{ separationId: string; employeeName: string; isCompleted: boolean }> = ({ separationId, employeeName, isCompleted }) => {
+export const ExitDocumentsPanel: React.FC<{ separationId: string; employeeName: string; isCompleted: boolean; completionBlockers?: string[] }> = ({ separationId, employeeName, isCompleted, completionBlockers = [] }) => {
   const { can } = useAuth();
   const canManage = can('offboarding.documents.manage');
   const canIssue = can('offboarding.documents.issue');
@@ -112,7 +112,10 @@ export const ExitDocumentsPanel: React.FC<{ separationId: string; employeeName: 
                     </div>
                   )}
                   {canIssue && doc && !issued && type !== 'FULL_AND_FINAL_STATEMENT' && !isCompleted && (
-                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Can be issued once the exit is complete: clear the checklist and complete the exit above.</p>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                      Can be issued once the exit is complete.{' '}
+                      {completionBlockers.length > 0 ? `Still to do before it can be completed: ${completionBlockers.join(' ')}` : 'Nothing is holding it up: complete the exit above.'}
+                    </p>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
