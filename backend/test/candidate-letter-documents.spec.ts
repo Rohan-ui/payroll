@@ -554,6 +554,17 @@ describe('Candidate Letter Documents System', () => {
     });
 
     const offerTemplate = await prisma.rndtechnosoft_document_templates.findFirstOrThrow({ where: { tenant_id: tenantId, template_kind: 'OFFER_LETTER', template_name: 'Offer Letter' } });
+    // Added templates start as drafts: no letter is made from wording nobody approved.
+    const installed = await prisma.rndtechnosoft_document_templates.findMany({ where: { tenant_id: tenantId, template_name: { in: ['Offer Letter', 'Letter of Appointment', 'Employee NDA'] } } });
+    const listed = await service.listAvailableTemplates(tenantId);
+    for (const tpl of installed) {
+      if (first.created.some((c) => c.id === tpl.id)) {
+        expect(listed.find((t) => t.id === tpl.id)?.isApproved).toBe(false);
+        await expect(service.generateDocument(tenantId, harshitCandidateId, { templateId: tpl.id })).rejects.toThrow(/no approved wording/);
+        await templates.approveDraft(tenantId, tpl.id, actor);
+      }
+    }
+    expect((await service.listAvailableTemplates(tenantId)).filter((t) => installed.some((i) => i.id === t.id)).every((t) => t.isApproved)).toBe(true);
     const info = await service.getCandidatePlaceholders(tenantId, harshitCandidateId, offerTemplate.id);
     const field = (key: string) => info.templateFields?.find((f) => f.key === key)?.value;
     expect(field('first_name')).toBe('Harshit');

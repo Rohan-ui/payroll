@@ -89,9 +89,8 @@ describe('Documents & letterheads', () => {
     await render(<DocumentsView />);
     await click(startsWith('Quotations'));
     await click(button('New template'));
-    const quotation = [...document.querySelectorAll('input[type=radio]')].find((r) => r.closest('label')?.textContent?.startsWith('Quotation')) as HTMLInputElement;
-    expect(quotation.checked).toBe(true);
-    expect((document.querySelector('[role=dialog] input:not([type=radio])') as HTMLInputElement).value).toBe('Standard quotation');
+    expect((document.querySelector('[role=dialog] select') as HTMLSelectElement).value).toBe('QUOTATION');
+    expect((document.querySelector('[role=dialog] input') as HTMLInputElement).value).toBe('Standard quotation');
     await click(button('Create draft'));
     const created = calls.find((c) => c.url === '/api/v1/documents/templates' && c.method === 'POST');
     expect(created?.body).toMatchObject({ kind: 'QUOTATION', name: 'Standard quotation' });
@@ -100,6 +99,21 @@ describe('Documents & letterheads', () => {
     expect(button('Insert pay table')).toBeUndefined();
     await click(button('Insert items table'));
     expect(container.querySelector('[data-pay-table]')?.textContent).toContain('Quotation details');
+  });
+
+  it('creates onboarding letters such as an NDA from Settings', async () => {
+    await render(<DocumentsView />);
+    await click(button('New template'));
+    const kind = document.querySelector('[role=dialog] select') as HTMLSelectElement;
+    expect([...kind.querySelectorAll('optgroup')].map((g) => g.label)).toContain('Hiring & onboarding');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(kind, 'NDA');
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect((document.querySelector('[role=dialog] input') as HTMLInputElement).value).toBe('Employee NDA');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('Sent to a selected candidate');
+    await click(button('Create draft'));
+    expect(calls.find((c) => c.url === '/api/v1/documents/templates' && c.method === 'POST')?.body).toMatchObject({ kind: 'NDA', name: 'Employee NDA' });
   });
 
   it('shows only templates to someone who may not create them', async () => {

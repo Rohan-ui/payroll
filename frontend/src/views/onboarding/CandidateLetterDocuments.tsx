@@ -1470,7 +1470,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
             {!templatesLoading && canInstallStandard && missingStandard.length > 0 && (
               <div className="mb-3 flex flex-col gap-2 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900 sm:flex-row sm:items-center sm:justify-between dark:border-teal-900/50 dark:bg-teal-950/30 dark:text-teal-100">
                 <span>
-                  <strong className="font-semibold">Standard letters:</strong> add {missingStandard.join(', ')} with your company&apos;s details filled in. You can edit their wording in Settings.
+                  <strong className="font-semibold">Standard letters:</strong> add {missingStandard.join(', ')} with your company&apos;s details filled in. Review and approve them in Settings → Documents &amp; letterheads before using them.
                 </span>
                 <button type="button" disabled={installingStandard} onClick={installStandard} className={primaryClass}>
                   {installingStandard ? 'Adding…' : 'Add standard letters'}
@@ -1485,7 +1485,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
               <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-[#2B293E]">
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No matching templates found</p>
                 <p className="text-xs text-slate-500 mt-1">
-                  Templates can be created and managed under Documents & Letterheads.
+                  Create and approve letter templates (offer, LOA, NDA and more) in Settings → Documents &amp; letterheads → Document templates.
                 </p>
               </div>
             ) : (
@@ -1494,8 +1494,9 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                   <button
                     type="button"
                     key={template.id}
+                    disabled={!template.isApproved}
                     onClick={() => proceedToReview(template)}
-                    className="text-left p-3.5 rounded-xl border border-slate-200 dark:border-[#2B293E] hover:border-teal-500 dark:hover:border-teal-500 bg-white dark:bg-[#181724] cursor-pointer group transition-all shadow-2xs hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                    className="text-left p-3.5 rounded-xl border border-slate-200 dark:border-[#2B293E] hover:border-teal-500 dark:hover:border-teal-500 bg-white dark:bg-[#181724] cursor-pointer group transition-all shadow-2xs hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-slate-200 disabled:hover:shadow-none"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <h4 className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition-colors">
@@ -1507,10 +1508,16 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                     </div>
                     {template.description && <p className="text-xs text-slate-500 mt-1 line-clamp-2">{template.description}</p>}
                     <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-100 dark:border-white/5 pt-2">
-                      <span>{template.latestVersionNumber ? `Version ${template.latestVersionNumber}` : 'No wording yet'}</span>
-                      <span className="font-semibold text-teal-600 dark:text-teal-400 group-hover:underline flex items-center gap-1">
-                        Select template →
-                      </span>
+                      {template.isApproved ? (
+                        <>
+                          <span>Version {template.latestVersionNumber} approved</span>
+                          <span className="font-semibold text-teal-600 dark:text-teal-400 group-hover:underline flex items-center gap-1">
+                            Select template →
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-amber-700 dark:text-amber-400">Not approved yet: approve its wording in Settings → Documents &amp; letterheads first.</span>
+                      )}
                     </div>
                   </button>
                 ))}

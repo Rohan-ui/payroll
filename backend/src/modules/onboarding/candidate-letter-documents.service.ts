@@ -136,6 +136,8 @@ export class CandidateLetterDocumentsService {
       take: 200,
       include: {
         rndtechnosoft_document_template_versions: {
+          // Letters use only wording approved in Settings, never a draft in progress.
+          where: { version_status: 'APPROVED' },
           orderBy: { version_number: 'desc' },
           take: 1,
           select: {
@@ -275,7 +277,7 @@ export class CandidateLetterDocumentsService {
       templateId
         ? this.prisma.rndtechnosoft_document_templates.findFirst({
             where: { tenant_id: tenantId, id: templateId, is_archived: false },
-            select: { template_kind: true, rndtechnosoft_document_template_versions: { orderBy: { version_number: 'desc' }, take: 1, select: { title: true, body: true, body_document: true } } },
+            select: { template_kind: true, rndtechnosoft_document_template_versions: { where: { version_status: 'APPROVED' }, orderBy: { version_number: 'desc' }, take: 1, select: { title: true, body: true, body_document: true } } },
           })
         : null,
     ]);
@@ -401,6 +403,7 @@ export class CandidateLetterDocumentsService {
       where: { tenant_id: tenantId, id: dto.templateId, is_archived: false },
       include: {
         rndtechnosoft_document_template_versions: {
+          where: { version_status: 'APPROVED' },
           orderBy: { version_number: 'desc' },
           take: 1,
         },
@@ -410,7 +413,7 @@ export class CandidateLetterDocumentsService {
     if (!tpl) throw new NotFoundException('Document template not found.');
     const version = tpl.rndtechnosoft_document_template_versions[0];
     if (!version) {
-      throw new BadRequestException('This template has no versions. Please configure it in Documents & Letterheads.');
+      throw new BadRequestException('This template has no approved wording yet. Approve it in Settings → Documents & letterheads → Document templates first.');
     }
 
     const { resolvedPlaceholders } = await this.getCandidatePlaceholders(tenantId, candidateId);
