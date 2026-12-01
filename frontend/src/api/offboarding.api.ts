@@ -395,7 +395,8 @@ export interface ExitDocument {
 }
 export interface ExitDocuments {
   documents: ExitDocument[];
-  templates: { id: string; name: string; kind: string }[];
+  /** Templates with approved wording, and which exit letters each can make. */
+  templates: { id: string; name: string; kind: string; usableFor: ExitDocumentType[] }[];
   types: { type: ExitDocumentType; label: string }[];
 }
 

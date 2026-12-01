@@ -54,7 +54,8 @@ export const ExitDocumentsPanel: React.FC<{ separationId: string; employeeName: 
         <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-[#2B293E] dark:border-[#2B293E]">
           {state.types.map(({ type, label }) => {
             const doc = state.documents.find((d) => d.type === type);
-            const templates = state.templates.filter((t) => t.kind === type);
+            const templates = state.templates.filter((t) => t.usableFor.includes(type));
+            const hasOwnKind = templates.some((t) => t.kind === type);
             const issued = doc?.status === 'ISSUED';
             return (
               <li key={type} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between">
@@ -69,13 +70,17 @@ export const ExitDocumentsPanel: React.FC<{ separationId: string; employeeName: 
                   {doc && doc.missing.length > 0 && (
                     <p className="mt-1 flex gap-1 text-xs text-amber-800 dark:text-amber-300"><AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Missing from the records: {doc.missing.join(', ')}. Add them, then regenerate.</p>
                   )}
-                  {canManage && !issued && templates.length > 0 && (
+                  {canManage && !issued && type !== 'FULL_AND_FINAL_STATEMENT' && (
                     <div className="mt-2 max-w-xs">
                       <label htmlFor={`exit-doc-template-${type}`} className={labelClass}>Template</label>
-                      <select id={`exit-doc-template-${type}`} className={fieldClass} value={template[type] ?? ''} onChange={(e) => setTemplate((t) => ({ ...t, [type]: e.target.value }))}>
-                        <option value="">Newest template</option>
+                      <select id={`exit-doc-template-${type}`} className={fieldClass} value={template[type] ?? ''} aria-describedby={`exit-doc-template-${type}-hint`}
+                        onChange={(e) => setTemplate((t) => ({ ...t, [type]: e.target.value }))}>
+                        <option value="">{hasOwnKind ? `Newest ${label.toLowerCase()} template` : 'Standard wording'}</option>
                         {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                       </select>
+                      <p id={`exit-doc-template-${type}-hint`} className="mt-1 text-[11px] text-slate-500">
+                        {templates.length === 0 ? 'Add your own' : 'Add more'} in Settings → Documents &amp; letterheads as a {label.toLowerCase()} or offboarding letter, and approve it to use it here. Choose, then {doc ? 'regenerate' : 'generate'}.
+                      </p>
                     </div>
                   )}
                 </div>
