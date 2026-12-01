@@ -287,6 +287,8 @@ export class InterviewsService {
       const current = await this.lockInterview(tx, tenantId, interviewId);
       if (current.decision) throw new ConflictException('A decision has already been recorded for this interview.');
       if (current.interview_status !== 'COMPLETED') throw new ConflictException('Decide once the interview has been held (mark it completed or record feedback first).');
+      const feedbackCount = await tx.rndtechnosoft_interview_panelists.count({ where: { tenant_id: tenantId, interview_id: current.id, feedback_submitted_at: { not: null } } });
+      if (feedbackCount === 0) throw new ConflictException('Record at least one interviewer’s feedback before deciding, so the decision has something to rest on.');
       const candidate = await this.candidates.lockCandidate(tx, tenantId, current.candidate_id);
       if (candidate.archived_at) throw new ConflictException('Restore the candidate before deciding.');
       const from = candidate.candidate_status as CandidateStatus;

@@ -62,6 +62,7 @@ beforeEach(() => {
       if (url.startsWith('/api/v1/onboarding/candidates/') && url.endsWith('/interviews')) {
         return json({ success: true, data: { candidate: { ...DETAIL, status: 'INTERVIEW_SCHEDULED' }, interviewId: 'i1', notifications: [{ recipient: 'priya@candidate.test', status: 'NOT_SENT', duplicate: false, error: 'The workspace has no active SMTP account.' }] } }, 201);
       }
+      if (url.startsWith('/api/v1/onboarding/candidates/') && url.endsWith('/tasks')) return json({ success: true, data: [] });
       if (url.startsWith('/api/v1/onboarding/candidates/')) return json({ success: true, data: detail });
       return json({ success: true, data: [] });
     }),

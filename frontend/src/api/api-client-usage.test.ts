@@ -23,6 +23,7 @@ const ALLOWED = new Set([
   'api/public-documents.api.ts', // a candidate's document upload link: likewise, the token is the only key
   'api/public-candidate-form.api.ts', // a candidate's information form link: likewise, the token is the only key
   'api/public-unsubscribe.api.ts', // the unsubscribe link in a sequence email: likewise, the token is the only key
+  'api/public-task.api.ts', // a candidate's take-home task link: likewise, the token is the only key
   'views/AddEmployeeView.tsx', // public IFSC lookup, a third party that must not receive our token
 ]);
 

@@ -100,6 +100,18 @@ function pieces(nodes: DocNode[] | undefined, base: BlockStyle, safe: (t: string
   return out;
 }
 
+/**
+ * Draws one styled run at x. With word spacing set, pdfkit trims the run's
+ * leading spaces, which glued "bold** text" together in justified lines, so
+ * those spaces are stepped over by position instead.
+ */
+function drawRun(doc: LayoutDoc, run: Run, text: string, x: number, y: number, extra: number) {
+  doc.font(run.font).fontSize(run.size).fillColor(run.color);
+  const lead = extra ? text.length - text.trimStart().length : 0;
+  const skip = lead ? doc.widthOfString(text.slice(0, lead)) + extra * lead : 0;
+  if (lead < text.length) doc.text(text.slice(lead), x + skip, y, { lineBreak: false, baseline: 'alphabetic', ...(extra ? { wordSpacing: extra } : {}) });
+}
+
 /** Breaks runs into lines no wider than `width`, at spaces (or inside a word too long for a line). */
 function breakLines(doc: LayoutDoc, runs: Piece[], width: number, base: BlockStyle): Line[] {
   const strut = metrics(doc, fontName(base.font, base.bold, base.italic), base.size);
@@ -256,7 +268,7 @@ export function drawDocument(doc: LayoutDoc, root: DocNode, ctx: LayoutContext, 
         const y = baseline - run.shift;
         const m = metrics(doc, run.font, run.size);
         if (run.background) doc.rect(x, y - m.ascent, segWidth, m.ascent + m.descent).fill(run.background);
-        if (seg.text) doc.font(run.font).fontSize(run.size).fillColor(run.color).text(seg.text, x, y, { lineBreak: false, baseline: 'alphabetic', ...(extra ? { wordSpacing: extra } : {}) });
+        if (seg.text) drawRun(doc, run, seg.text, x, y, extra);
         const rule = (at: number) => doc.moveTo(x, at).lineTo(x + segWidth, at).lineWidth(Math.max(0.5, run.size / 16)).strokeColor(run.color).stroke();
         if (run.underline) rule(y + run.size * 0.12);
         if (run.strike) rule(y - run.size * 0.28);
@@ -548,9 +560,7 @@ export function drawDocument(doc: LayoutDoc, root: DocNode, ctx: LayoutContext, 
               if (run.background) {
                 doc.rect(lx, sy - m.ascent, segWidth, m.ascent + m.descent).fill(run.background);
               }
-              if (seg.text) {
-                doc.font(run.font).fontSize(run.size).fillColor(run.color).text(seg.text, lx, sy, { lineBreak: false, baseline: 'alphabetic', ...(extra ? { wordSpacing: extra } : {}) });
-              }
+              if (seg.text) drawRun(doc, run, seg.text, lx, sy, extra);
               const rule = (at: number) => doc.moveTo(lx, at).lineTo(lx + segWidth, at).lineWidth(Math.max(0.5, run.size / 16)).strokeColor(run.color).stroke();
               if (run.underline) rule(sy + run.size * 0.12);
               if (run.strike) rule(sy - run.size * 0.28);

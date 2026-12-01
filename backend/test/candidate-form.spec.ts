@@ -417,6 +417,9 @@ describe('Candidate information form and eligibility', () => {
     expect((await asA('post', `/onboarding/interviews/${interviewId}/complete`)).body.data.candidate.status).toBe('INTERVIEW_COMPLETED');
     expect(await statusesOf(ids.main)).toEqual([[1, 'COMPLETED']]);
 
+    // A decision rests on feedback: none yet, so it is refused.
+    expect((await asA('post', `/onboarding/interviews/${interviewId}/decision`, { decision: 'REJECT' })).body.message).toMatch(/feedback before deciding/);
+    await asA('post', `/onboarding/interviews/${interviewId}/feedback`, { rating: 2, recommendation: 'NO' });
     const failed = await asA('post', `/onboarding/interviews/${interviewId}/decision`, { decision: 'REJECT', notes: 'Not strong enough on GST' });
     expect(failed.body.data.candidate.status).toBe('REJECTED');
     expect(await statusesOf(ids.main)).toEqual([[1, 'FAILED']]);

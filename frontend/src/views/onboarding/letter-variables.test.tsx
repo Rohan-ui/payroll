@@ -12,6 +12,11 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify({ succ
 const template = (id: string, name: string, kind: string) => ({ id, name, kind, kindLabel: kind, category: 'EMPLOYMENT_LETTERS', hasWording: true, latestVersionNumber: 1 });
 let templates = [template('t-old', 'Custom letter', 'CUSTOM_HR')];
 let calls: { url: string; method: string; body: unknown }[] = [];
+let letters: unknown[] = [];
+const letter = (id: string, documentStatus: string) => ({
+  id, documentTitle: `Sahil - ${id}`, documentType: 'NDA', documentStatus, versionNumber: 1, versionCount: 1, typeLabel: 'NDA', templateName: 'Employee NDA',
+  updatedAt: '2026-11-30T10:00:00Z', updatedByName: 'HR', emailStatus: null, lastSentAt: null, lastSentByName: null, createdAt: '2026-11-30T10:00:00Z',
+});
 let container: HTMLDivElement;
 let root: Root;
 
@@ -27,6 +32,7 @@ beforeEach(() => {
   granted = new Set(['onboarding.view', 'onboarding.documents.manage', 'documents.templates.manage']);
   templates = [template('t-old', 'Custom letter', 'CUSTOM_HR')];
   calls = [];
+  letters = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : null });
@@ -35,6 +41,8 @@ beforeEach(() => {
       return json({ created: templates.slice(1).map((t) => ({ id: t.id, kind: t.kind, name: t.name })), skipped: [] });
     }
     if (url.includes('/onboarding/templates')) return json(templates);
+    if (url.endsWith('/candidates/c1/letter-documents') && method === 'GET') return json(letters);
+    if (url.endsWith('/status') && method === 'POST') return json({ id: 'x', documentStatus: 'IN_REVIEW', updatedAt: '2026-11-30T10:00:00Z' });
     if (url.includes('/letter-placeholders')) {
       return json({
         placeholders: {}, missingFields: [],
@@ -103,5 +111,34 @@ describe('letters sent after selection', () => {
     await act(async () => button('Create letter')?.click());
     await settle();
     expect(button('Add standard letters')).toBeUndefined();
+  });
+
+  it('takes each letter through approval before it can be sent', async () => {
+    granted = new Set(['onboarding.view', 'onboarding.documents.view', 'onboarding.documents.manage', 'onboarding.offers.approve']);
+    letters = [letter('draft', 'DRAFT'), letter('review', 'IN_REVIEW'), letter('approved', 'APPROVED')];
+    await act(async () => root.render(<CandidateLetterDocuments candidateId="c1" candidateName="Sahil Bhanushali" />));
+    await settle();
+
+    const cardOf = (id: string) => [...document.querySelectorAll('h3')].find((h) => h.textContent === `Sahil - ${id}`)?.closest('.rounded-xl') as HTMLElement;
+    const buttonsOf = (id: string) => [...cardOf(id).querySelectorAll('button')].map((b) => b.textContent?.trim());
+    // A draft is submitted, never sent; only an approved letter goes to the candidate.
+    expect(buttonsOf('draft')).toContain('Submit for approval');
+    expect(buttonsOf('draft')).not.toContain('Send to candidate');
+    expect(buttonsOf('review')).toEqual(expect.arrayContaining(['Approve', 'Send back']));
+    expect(buttonsOf('approved')).toContain('Send to candidate');
+    expect(cardOf('review').querySelector('[aria-current=step]')?.textContent).toBe('Approval');
+
+    await act(async () => ([...cardOf('draft').querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Submit for approval') as HTMLButtonElement).click());
+    await settle();
+    expect(calls.find((c) => c.url.includes('/letter-documents/draft/status'))?.body).toEqual({ newStatus: 'IN_REVIEW' });
+  });
+
+  it('shows a letter awaiting approval as waiting to someone who may not approve', async () => {
+    granted = new Set(['onboarding.view', 'onboarding.documents.view', 'onboarding.documents.manage']);
+    letters = [letter('review', 'IN_REVIEW')];
+    await act(async () => root.render(<CandidateLetterDocuments candidateId="c1" candidateName="Sahil Bhanushali" />));
+    await settle();
+    expect(document.body.textContent).toContain('Waiting for an approver');
+    expect(button('Approve')).toBeUndefined();
   });
 });

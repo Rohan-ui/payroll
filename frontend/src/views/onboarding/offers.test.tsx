@@ -43,6 +43,7 @@ const offer = (status: string, extra: Record<string, unknown> = {}) => ({
 });
 
 let calls: { url: string; method: string; body: any }[] = [];
+let summary: Record<string, unknown> = SUMMARY;
 let currentOffer: ReturnType<typeof offer>;
 let container: HTMLDivElement;
 let root: Root;
@@ -51,13 +52,20 @@ beforeEach(() => {
   stubLayout();
   granted = new Set(['onboarding.view', 'onboarding.offers.manage', 'onboarding.offers.approve', 'onboarding.offers.send', 'documents.templates.manage', 'documents.templates.approve']);
   calls = [];
+  summary = SUMMARY;
   currentOffer = offer('PENDING_APPROVAL');
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
       calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : null });
-      if (url.startsWith('/api/v1/onboarding/dashboard')) return json({ success: true, data: SUMMARY });
+      if (url.startsWith('/api/v1/onboarding/dashboard')) return json({ success: true, data: summary });
+      if (url === '/api/v1/onboarding/candidates/c1/documents') {
+        return json({ success: true, data: { candidateStatus: 'SELECTED', canChange: true, canSendLink: true, link: null, counts: { required: 0, verified: 0, toReview: 0 }, types: [], requests: [] } });
+      }
+      if (url === '/api/v1/onboarding/letter-documents/awaiting-approval') {
+        return json({ success: true, data: [{ id: 'l1', candidateId: 'c1', candidateName: 'Priya Rao', candidateCode: 'CAN-2026-100001', documentTitle: 'Priya Rao - NDA', typeLabel: 'NDA', submittedBy: 'Asha HR', submittedAt: '2026-09-29T10:00:00Z' }] });
+      }
       if (url === '/api/v1/onboarding/meta') return json({ success: true, data: META });
       if (url.startsWith('/api/v1/onboarding/offers?')) return json({ success: true, data: [{ id: 'o1', offerCode: 'OFR-2026-100001', status: currentOffer.status, candidate: { id: 'c1', name: 'Priya Rao', code: 'CAN' }, jobTitle: 'Backend Engineer', annualCtc: '1200000.75', joiningDate: '2026-11-01', expiresOn: '2026-10-15', awaitingApprovalFrom: 'You', awaitingMe: true, updatedAt: '2026-09-30T00:00:00Z' }], pagination: { page: 1, limit: 20, total: 1, totalPages: 1 } });
       if (url.endsWith('/approve') && url.includes('/offers/')) { currentOffer = offer('APPROVED'); return json({ success: true, data: { offer: currentOffer, notifications: [] } }); }
@@ -97,6 +105,33 @@ describe('offer totals', () => {
     expect(totalOf(['900000.50', '300000.25'])).toBe('1200000.75');
     expect(totalOf(['0.1', '0.2'])).toBe('0.30');
     expect(totalOf(['9,00,000'])).toBeNull();
+  });
+});
+
+describe('letter approvals', () => {
+  it('lists the letters waiting for me, and opens the candidate on their documents to review one', async () => {
+    granted = new Set([...granted, 'onboarding.documents.view']);
+    summary = { ...SUMMARY, myApprovalsDue: 0, myLetterApprovalsDue: 1 };
+    await act(async () => root.render(<OnboardingView />));
+    await settle();
+    expect(button('Your letter approvals due')).toBeDefined();
+    expect(container.textContent).toContain('Letters awaiting your approval');
+    expect(container.textContent).toContain('NDA · Priya Rao · submitted');
+    expect(container.textContent).toContain('by Asha HR');
+
+    // The row reads avatar initials first, so it is found by the title it contains.
+    act(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Priya Rao - NDA'))?.click());
+    await settle();
+    expect(container.querySelector('h1')?.textContent).toBe('Priya Rao');
+    expect(container.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('Documents');
+  });
+
+  it('does not ask for the list when nothing is waiting', async () => {
+    summary = { ...SUMMARY, myLetterApprovalsDue: 0 };
+    await act(async () => root.render(<OnboardingView />));
+    await settle();
+    expect(calls.some((c) => c.url.includes('awaiting-approval'))).toBe(false);
+    expect(container.textContent).not.toContain('Letters awaiting your approval');
   });
 });
 

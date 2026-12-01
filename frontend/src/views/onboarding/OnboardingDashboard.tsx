@@ -8,7 +8,7 @@ import { Badge } from '../../components/ui/Badge';
 import { cn } from '../../utils/cn';
 import {
   onboardingApi, STATUS_LABELS,
-  type CandidateListQuery, type CandidateStatus, type CandidateSummary, type InterviewListItem, type OnboardingSummary,
+  type CandidateListQuery, type CandidateStatus, type CandidateSummary, type InterviewListItem, type LetterAwaitingApproval, type OnboardingSummary,
 } from '../../api/onboarding.api';
 import { BROWSER_TIMEZONE, formatDate, STATUS_VARIANT } from './onboarding-format';
 
@@ -19,7 +19,7 @@ interface Props {
   /** Omitted when this person may not add candidates. */
   onAddCandidate?: () => void;
   /** Opens one candidate's page. */
-  onOpenCandidate?: (candidateId: string) => void;
+  onOpenCandidate?: (candidateId: string, tab?: 'documents') => void;
 }
 
 const card = 'rounded-xl border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#181724]';
@@ -145,7 +145,7 @@ export const OnboardingDashboard: React.FC<Props> = ({ onShowCandidates, onShowI
   );
 };
 
-const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: string) => void } & Pick<Props, 'onShowCandidates' | 'onShowInterviews' | 'onShowOffers'>> = ({
+const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: string, tab?: 'documents') => void } & Pick<Props, 'onShowCandidates' | 'onShowInterviews' | 'onShowOffers'>> = ({
   summary, onShowCandidates, onShowInterviews, onShowOffers, onOpenCandidate,
 }) => {
   const now = Date.now();
@@ -154,6 +154,8 @@ const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: str
     onboardingApi.listCandidates({ page: 1, limit: 20, archived: 'active', joiningFrom: summary.joiningSoon.from, joiningTo: summary.joiningSoon.to }).then((r) => r.items),
   );
   const recent = useList(() => onboardingApi.listCandidates({ page: 1, limit: LIST_SIZE, archived: 'active' }).then((r) => r.items));
+  // Only asked for when there is something to show, so most people never make the call.
+  const letters = useList(() => (summary.myLetterApprovalsDue > 0 ? onboardingApi.lettersAwaitingApproval() : Promise.resolve([])));
 
   const inProgress = PHASES.slice(0, 4).reduce((n, p) => n + countOf(summary, p.stages), 0);
   const accepted = countOf(summary, ['OFFER_ACCEPTED', 'DOCUMENT_COLLECTION', 'VERIFICATION', 'READY_TO_JOIN', 'JOINED']);
@@ -171,6 +173,7 @@ const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: str
   const tasks = [
     { label: 'Your feedback due', count: summary.myFeedbackDue, hint: 'Interviews you sat on', icon: MessageSquareText, onClick: onShowInterviews, isYours: true },
     { label: 'Your approvals due', count: summary.myApprovalsDue, hint: 'Offers waiting for your approval', icon: BadgeCheck, onClick: () => onShowOffers(true), isYours: true },
+    { label: 'Your letter approvals due', count: summary.myLetterApprovalsDue, hint: 'Appointment letters, NDAs and others to approve', icon: BadgeCheck, onClick: () => document.getElementById('ob-letters')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), isYours: true },
     { label: 'Documents to verify', count: summary.candidatesWithDocumentsToVerify, hint: 'Candidates with uploads to check', icon: FileSearch, onClick: () => onShowCandidates({ documents: 'to_verify' }), isYours: false },
     { label: 'Awaiting a decision', count: summary.interviewsAwaitingDecision, hint: 'Interviews held, no decision yet', icon: Gavel, onClick: onShowInterviews, isYours: false },
     { label: 'Offers awaiting approval', count: summary.offersAwaitingApproval, hint: 'Submitted, not yet approved', icon: FileSignature, onClick: () => onShowOffers(false), isYours: false },
@@ -373,6 +376,34 @@ const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: str
           )}
         </Panel>
       </div>
+
+      {/* Letters waiting for this approver */}
+      {summary.myLetterApprovalsDue > 0 && (
+        <Panel id="ob-letters" title="Letters awaiting your approval">
+          {!letters.data ? (
+            <ListState error={letters.error} retry={letters.retry} />
+          ) : letters.data.length === 0 ? (
+            <Empty>Nothing to approve right now.</Empty>
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-[#2B293E] -my-1">
+              {letters.data.map((l: LetterAwaitingApproval) => (
+                <li key={l.id}>
+                  <button type="button" onClick={() => onOpenCandidate(l.candidateId, 'documents')} className="w-full flex items-center gap-3 py-2.5 text-left rounded hover:bg-slate-50 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">
+                    <Avatar name={l.candidateName} size="sm" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{l.documentTitle}</span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {l.typeLabel} · {l.candidateName} · submitted {formatDate(l.submittedAt.slice(0, 10))}{l.submittedBy ? ` by ${l.submittedBy}` : ''}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-teal-700 dark:text-teal-300">Review</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      )}
 
       {/* Recently added */}
       <Panel id="ob-recent" title="Recently added" action={<LinkButton onClick={() => onShowCandidates({})}>All candidates</LinkButton>}>

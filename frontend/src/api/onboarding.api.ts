@@ -487,8 +487,56 @@ export interface OnboardingSummary {
   joiningSoon: { count: number; from: string; to: string };
   offersAwaitingApproval: number;
   myApprovalsDue: number;
+  /** Letters (LOA, NDA...) submitted for approval that the viewer may approve. */
+  myLetterApprovalsDue: number;
   offersAwaitingResponse: number;
   candidatesWithDocumentsToVerify: number;
+}
+
+export interface TaskTemplate {
+  id: string;
+  title: string;
+  instructions: string;
+  durationHours: number;
+  allowsFile: boolean;
+  allowsLink: boolean;
+  allowsText: boolean;
+  status: 'ACTIVE' | 'ARCHIVED';
+  updatedAt: string;
+}
+export type TaskTemplateInput = Omit<TaskTemplate, 'id' | 'updatedAt' | 'status'> & { status?: TaskTemplate['status'] };
+
+export type CandidateTaskStatus = 'SENT' | 'OVERDUE' | 'SUBMITTED' | 'REVIEWED' | 'CANCELLED';
+export interface CandidateTask {
+  id: string;
+  candidateId: string;
+  templateId: string | null;
+  title: string;
+  instructions: string;
+  allows: { file: boolean; link: boolean; text: boolean };
+  status: CandidateTaskStatus;
+  dueAt: string;
+  /** False when the email with the link could not go out; it can be sent again. */
+  emailed: boolean;
+  sentBy: string | null;
+  submittedAt: string | null;
+  answer: { text: string | null; link: string | null; file: { name: string; sizeBytes: number | null; contentType: string | null } | null } | null;
+  rating: number | null;
+  reviewNotes: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  cancelReason: string | null;
+}
+
+export interface LetterAwaitingApproval {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  candidateCode: string;
+  documentTitle: string;
+  typeLabel: string;
+  submittedBy: string | null;
+  submittedAt: string;
 }
 
 export interface ScheduleInterviewInput {
@@ -917,6 +965,20 @@ export const onboardingApi = {
   downloadLetterDocx: (candidateId: string, docId: string) =>
     fetchFile(`/api/v1${BASE}/candidates/${candidateId}/letter-documents/${docId}/docx`),
 
+  // Take-home tasks
+  listTaskTemplates: () => apiClient.get<Envelope<TaskTemplate[]>>(`${BASE}/task-templates`).then((r) => r.data),
+  createTaskTemplate: (input: TaskTemplateInput) => apiClient.post<Envelope<TaskTemplate>>(`${BASE}/task-templates`, input).then((r) => r.data),
+  updateTaskTemplate: (id: string, input: TaskTemplateInput) => apiClient.put<Envelope<TaskTemplate>>(`${BASE}/task-templates/${id}`, input).then((r) => r.data),
+  candidateTasks: (candidateId: string) => apiClient.get<Envelope<CandidateTask[]>>(`${BASE}/candidates/${candidateId}/tasks`).then((r) => r.data),
+  sendTask: (candidateId: string, input: { templateId: string; dueAt?: string }) =>
+    apiClient.post<Envelope<{ task: CandidateTask; notifications: EmailOutcome[] }>>(`${BASE}/candidates/${candidateId}/tasks`, input).then((r) => r.data),
+  resendTask: (taskId: string) => apiClient.post<Envelope<{ task: CandidateTask; notifications: EmailOutcome[] }>>(`${BASE}/tasks/${taskId}/resend`, {}).then((r) => r.data),
+  cancelTask: (taskId: string, reason: string) => apiClient.post<Envelope<CandidateTask>>(`${BASE}/tasks/${taskId}/cancel`, { reason }).then((r) => r.data),
+  reviewTask: (taskId: string, input: { rating: number; notes?: string }) => apiClient.post<Envelope<CandidateTask>>(`${BASE}/tasks/${taskId}/review`, input).then((r) => r.data),
+  taskFileUrl: (taskId: string) => `/api/v1${BASE}/tasks/${taskId}/file`,
+  /** Letters submitted for approval that the viewer may approve (not ones they submitted). */
+  lettersAwaitingApproval: () =>
+    apiClient.get<Envelope<LetterAwaitingApproval[]>>(`${BASE}/letter-documents/awaiting-approval`).then((r) => r.data),
   // Status transitions & history
   changeDocumentStatus: (candidateId: string, docId: string, payload: { newStatus: string; reason?: string; isOverride?: boolean }) =>
     apiClient.post<Envelope<{ id: string; documentStatus: string; updatedAt: string }>>(`${BASE}/candidates/${candidateId}/letter-documents/${docId}/status`, payload).then((r) => r.data),
@@ -1185,7 +1247,6 @@ export interface SaveCandidateDocumentPayload {
   documentTitle: string;
   documentType: string;
   document: LetterDocument | Record<string, unknown>;
-  documentStatus?: string;
   layout?: {
     letterheadId?: string | null;
     pageSize?: 'A4' | 'LETTER';

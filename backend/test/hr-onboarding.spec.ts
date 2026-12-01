@@ -374,6 +374,8 @@ describe('HRMS onboarding in a tenant workspace', () => {
       const first = await asA('post', `/onboarding/candidates/${ids.rounds}/interviews`, interview());
       await hold(first.body.data.interviewId);
       expect((await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/complete`)).body.data.candidate.status).toBe('INTERVIEW_COMPLETED');
+      expect((await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/decision`, { decision: 'ADVANCE' })).status).toBe(409);
+      await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/feedback`, { rating: 4, recommendation: 'YES' });
       const advance = await asA('post', `/onboarding/interviews/${first.body.data.interviewId}/decision`, { decision: 'ADVANCE' });
       expect(advance.body.data.candidate.status).toBe('INTERVIEW_COMPLETED');
       const second = await asA('post', `/onboarding/candidates/${ids.rounds}/interviews`, interview({ roundName: 'Culture fit', interviewType: 'PHONE', meetingLink: undefined }));

@@ -39,6 +39,9 @@ import { OFFER_STATUS_LABELS, INTERVIEW_STATUS_META, isLiveInterview } from '../
 import { CandidateDocuments } from './CandidateDocuments';
 import { CandidateLetterDocuments } from './CandidateLetterDocuments';
 import { ConvertToEmployeeModal } from './ConvertToEmployeeModal';
+import { CandidateProgress } from './CandidateProgress';
+import { CandidateTasks } from './CandidateTasks';
+import { nextStep, type NextAction } from './candidate-next-step';
 
 interface Props {
   candidateId: string;
@@ -47,6 +50,8 @@ interface Props {
   onEdit: (candidate: CandidateDetail) => void;
   onOpenOffer: (offerId: string) => void;
   onCreateOffer: (candidate: CandidateDetail) => void;
+  /** The tab to open on, e.g. documents when coming to approve a letter. */
+  initialTab?: CandidateTab;
 }
 
 type Open =
@@ -61,12 +66,12 @@ const SCHEDULABLE: CandidateStatus[] = ['SCREENING', 'ELIGIBLE', 'INTERVIEW_SCHE
 const actionClass = 'px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-[#2B293E] hover:bg-slate-50 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500';
 
 /** A candidate's details, stage, interviews and full timeline, with the actions the viewer may take. */
-type CandidateTab = 'overview' | 'form' | 'interviews' | 'documents';
+export type CandidateTab = 'overview' | 'form' | 'interviews' | 'documents';
 
 /** Matches the server: conversion follows an accepted offer. */
 const CONVERTIBLE_FROM: CandidateStatus[] = ['OFFER_ACCEPTED', 'DOCUMENT_COLLECTION', 'VERIFICATION', 'READY_TO_JOIN'];
 
-export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack, onEdit, onOpenOffer, onCreateOffer }) => {
+export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack, onEdit, onOpenOffer, onCreateOffer, initialTab = 'overview' }) => {
   const ids = useId();
   const { can } = useAuth();
   const payroll = useOptionalPayroll();
@@ -76,7 +81,7 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [showConvertModal, setShowConvertModal] = useState(false);
-  const [tab, setTab] = useState<CandidateTab>('overview');
+  const [tab, setTab] = useState<CandidateTab>(initialTab);
   const tabRefs = useRef<Partial<Record<CandidateTab, HTMLButtonElement | null>>>({});
   const [emailNotice, setEmailNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const [note, setNote] = useState('');
@@ -136,6 +141,15 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
     tabRefs.current[target.id]?.focus();
   };
 
+  const runNextAction = (action: NextAction) => {
+    if (action.kind === 'tab') setTab(action.tab);
+    else if (action.kind === 'schedule') setOpen({ kind: 'schedule' });
+    else if (action.kind === 'feedback' || action.kind === 'decide') setOpen({ kind: action.kind, interview: action.interview });
+    else if (action.kind === 'create-offer') onCreateOffer(candidate);
+    else if (action.kind === 'open-offer') onOpenOffer(action.offerId);
+    else if (action.kind === 'convert') setShowConvertModal(true);
+  };
+
   const details: [string, React.ReactNode][] = [
     ['Email', <a key="e" href={`mailto:${candidate.email}`} className="text-teal-700 dark:text-teal-300 hover:underline break-all">{candidate.email}</a>],
     ['Phone', candidate.phone ?? '—'],
@@ -193,11 +207,6 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
               </button>
             )
           )}
-          {canSchedule && (
-            <button type="button" onClick={() => setOpen({ kind: 'schedule' })} className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-teal-500 hover:bg-teal-600 text-white">
-              Schedule interview
-            </button>
-          )}
           {can('onboarding.candidates.manage') && !archived && candidate.manualMoves.length > 0 && (
             <button
               type="button"
@@ -234,6 +243,8 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
           )}
         </div>
       </div>
+
+      <CandidateProgress candidate={candidate} step={nextStep(candidate, can)} onAction={runNextAction} />
 
       {emailNotice && (
         <div role="status" className={`p-3 rounded-xl border text-sm flex items-start justify-between gap-3 ${emailNotice.tone === 'ok' ? 'border-teal-200 bg-teal-50 text-teal-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
@@ -331,6 +342,37 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
           </section>
           )}
 
+          {tab === 'overview' && (candidate.offers.length > 0 || candidate.status === 'SELECTED') && (
+          <section aria-labelledby={`${ids}-offers`} className="p-4 rounded-2xl border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#181724]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id={`${ids}-offers`} className="text-sm font-bold text-slate-900 dark:text-slate-100">Offers</h2>
+              {candidate.status === 'SELECTED' && !archived && can('onboarding.offers.manage') && !candidate.offers.some((o) => ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'SENT'].includes(o.status)) && (
+                <button type="button" onClick={() => onCreateOffer(candidate)} className={actionClass}>Create offer</button>
+              )}
+            </div>
+            {candidate.offers.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">No offer yet. Create one: it goes for approval, then to the candidate.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-slate-100 dark:divide-white/5">
+                {candidate.offers.map((offer) => (
+                  <li key={offer.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {offer.offerCode} · {offer.jobTitle}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{formatAmount(offer.annualCtc)} a year · joining {formatDate(offer.joiningDate)}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={OFFER_VARIANT[offer.status]} size="sm">{OFFER_STATUS_LABELS[offer.status]}</Badge>
+                      <button type="button" onClick={() => onOpenOffer(offer.id)} className={actionClass}>Open</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          )}
+
           {tab === 'form' && <CandidateFormPanel candidate={candidate} onChanged={(next, notice) => { setCandidate(next); setEmailNotice(notice); }} />}
 
           {tab === 'documents' && (
@@ -342,7 +384,10 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
 
           {tab === 'interviews' && (
           <section aria-labelledby={`${ids}-interviews`} className="p-4 rounded-2xl border border-slate-200 dark:border-[#2B293E] bg-white dark:bg-[#181724]">
-            <h2 id={`${ids}-interviews`} className="text-sm font-bold text-slate-900 dark:text-slate-100">Interviews</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id={`${ids}-interviews`} className="text-sm font-bold text-slate-900 dark:text-slate-100">Interviews</h2>
+              {canSchedule && <button type="button" onClick={() => setOpen({ kind: 'schedule' })} className={actionClass}>Schedule interview</button>}
+            </div>
             {candidate.interviews.length === 0 ? (
               <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                 {candidate.status === 'NEW' ? 'Move the candidate to screening to schedule their first interview.' : 'No interviews yet.'}
@@ -354,8 +399,9 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
                   // Every interviewer may give feedback, not only the scheduled panel; it opens once the interview starts.
                   const mayFeedback = can('onboarding.interviews.feedback') && interview.status !== 'CANCELLED' && !interview.decision;
                   const canFeedback = mayFeedback && started;
+                  const hasFeedback = interview.panel.some((p) => p.submittedAt);
                   const canDecide =
-                    can('onboarding.candidates.decide') && interview.status === 'COMPLETED' && !interview.decision && candidate.status === 'INTERVIEW_COMPLETED';
+                    can('onboarding.candidates.decide') && interview.status === 'COMPLETED' && !interview.decision && candidate.status === 'INTERVIEW_COMPLETED' && hasFeedback;
                   const canManage = can('onboarding.interviews.schedule') && isLiveInterview(interview.status);
                   return (
                     <li key={interview.id} className="p-3 rounded-xl border border-slate-200 dark:border-[#2B293E]">
@@ -387,7 +433,8 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           {canFeedback && <button type="button" onClick={() => setOpen({ kind: 'feedback', interview })} className={actionClass}>Give feedback</button>}
                           {mayFeedback && !started && <span className="text-xs text-slate-500 dark:text-slate-400">Feedback opens when the interview starts.</span>}
-                          {canDecide && <button type="button" onClick={() => setOpen({ kind: 'decide', interview })} className={actionClass}>Decide</button>}
+                          {canDecide && <button type="button" onClick={() => setOpen({ kind: 'decide', interview })} className={actionClass}>Record decision</button>}
+                          {interview.status === 'COMPLETED' && !interview.decision && !hasFeedback && <span className="text-xs text-slate-500 dark:text-slate-400">A decision opens once someone gives feedback.</span>}
                           {canManage && started && (
                             <button
                               type="button"
@@ -408,6 +455,8 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
             )}
           </section>
           )}
+
+          {tab === 'interviews' && <CandidateTasks candidateId={candidate.id} candidateName={candidate.fullName} candidateStatus={candidate.status} archived={archived} />}
           </div>
         </div>
 

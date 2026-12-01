@@ -679,19 +679,42 @@ function buildDefaultSalaryTable(): DocNode {
 // Everything that changes per candidate or per company is a placeholder; the
 // policy wording is plain text the company edits in its own template.
 
+const bold: DocMark[] = [{ type: 'bold' }];
+const boldItalic: DocMark[] = [{ type: 'bold' }, { type: 'italic' }];
+/** Text where **x** prints bold and ***x*** bold italic, as the source letters emphasise words. */
+function inline(text: string): DocNode[] {
+  return text.split(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*)/).filter(Boolean).flatMap((part) => {
+    if (part.startsWith('***') && part.endsWith('***')) return withPlaceholders(part.slice(3, -3), boldItalic);
+    if (part.startsWith('**') && part.endsWith('**')) return withPlaceholders(part.slice(2, -2), bold);
+    return withPlaceholders(part);
+  });
+}
+const rp = (text: string, attrs: Partial<BlockAttrs> = {}): DocNode => ({ type: 'paragraph', attrs: { ...noBlock, ...attrs }, content: inline(text) });
 const bullets = (...items: string[]): DocNode => ({
   type: 'bulletList',
-  content: items.map((t) => ({ type: 'listItem', content: [p(t, { spaceBefore: 0, spaceAfter: 2, textAlign: 'justify' })] })),
+  content: items.map((t) => ({ type: 'listItem', content: [rp(t, { spaceBefore: 0, spaceAfter: 2, textAlign: 'justify' })] })),
 });
 const numbered = (...items: string[]): DocNode => ({
   type: 'orderedList',
   attrs: { start: 1 },
   content: items.map((t) => ({ type: 'listItem', content: [p(t, { spaceBefore: 0, spaceAfter: 2, textAlign: 'justify' })] })),
 });
-const bold: DocMark[] = [{ type: 'bold' }];
-const section = (text: string): DocNode => ({ type: 'heading', attrs: { level: 3, ...noBlock, spaceBefore: 10, spaceAfter: 4 }, content: withPlaceholders(text) });
+/** A bold, body-size clause title that stays on the page with the text after it. */
+const section = (text: string): DocNode => ({ type: 'heading', attrs: { level: 3, ...noBlock, spaceBefore: 12, spaceAfter: 2 }, content: withPlaceholders(text, style({ fontSize: DOCUMENT_STYLE.fontSize })) });
+/** A numbered clause of the appointment letter: the bold title, its text indented under it. */
+const clause = (n: number, title: string, ...body: DocNode[]): DocNode => ({
+  type: 'orderedList',
+  attrs: { start: n },
+  content: [{ type: 'listItem', content: [p(title, { spaceBefore: 12, spaceAfter: 2 }, bold), ...body] }],
+});
 const sub = (text: string): DocNode => p(text, { spaceBefore: 6, spaceAfter: 2 }, bold);
-const justified = (text: string, extra: Partial<typeof noBlock> = {}): DocNode => p(text, { textAlign: 'justify', ...extra });
+const justified = (text: string, extra: Partial<typeof noBlock> = {}): DocNode => rp(text, { textAlign: 'justify', ...extra });
+/** A table cell with no border, for text placed side by side such as a signature line. */
+const plainCell = (text: string, textAlign: BlockAlign): DocNode => ({
+  type: 'tableCell',
+  attrs: { colspan: 1, rowspan: 1, colwidth: null, rowHeight: null, borderTop: 'none', borderRight: 'none', borderBottom: 'none', borderLeft: 'none', backgroundColor: null, textAlign, verticalAlign: 'top', padding: 0 },
+  content: [rp(text, { textAlign, spaceBefore: 0, spaceAfter: 0 })],
+});
 const addressBlock = (): DocNode =>
   p('To,\nName: {{candidate_name}}\nAddress: {{candidate_address}}\nMobile No.: {{candidate_phone}}\nE-mail: {{candidate_email}}', { spaceAfter: 12 }, bold);
 
@@ -746,175 +769,210 @@ function standardAppointmentLetter(): DocNode {
   return {
     type: 'doc',
     content: [
-      { type: 'heading', attrs: { level: 1, ...noBlock, textAlign: 'center', spaceAfter: 14 }, content: withPlaceholders('Letter of Appointment') },
-      p('Date: {{today}}', { textAlign: 'right', spaceAfter: 14 }, bold),
+      { type: 'heading', attrs: { level: 3, ...noBlock, textAlign: 'center', spaceAfter: 12 }, content: withPlaceholders('Letter of Appointment') },
+      p('Date: {{today}}', { textAlign: 'right', spaceAfter: 8 }, bold),
       addressBlock(),
-      p('Dear {{first_name}},', { spaceAfter: 8 }),
-      justified('We are pleased to offer you the position of {{designation}} in \"{{company_name}}\" on the following terms and conditions:', { spaceAfter: 8 }),
+      p('Dear {{first_name}},', { spaceAfter: 0 }),
+      justified('We are pleased to offer you the position of **{{designation}}** in **"{{company_name}}"** on the following terms and conditions:', { spaceAfter: 4 }),
 
-      section('1. DATE OF COMMENCEMENT & WORK LOCATION'),
-      p('Your employment will commence on {{joining_date}}.\nWorking location: {{work_location}}.'),
+      clause(1, 'DATE OF COMMENCEMENT & WORK LOCATION',
+        rp('Your employment will commence on **{{joining_date}}.**'),
+        rp('Working location: **{{work_location}}.**', { spaceBefore: 6 }),
+      ),
 
-      section('2. PROBATION'),
-      bullets(
+      clause(2, 'PROBATION', bullets(
         'Employees will be considered as a probation period, as shown in their offer letter.',
-        'During the probationary term, no employee will be eligible for credit leave.',
+        'During the probationary term, **no employee** will be eligible for **credit leave**.',
         'The company has rights to terminate your services anytime during the probation period.',
-        'During your initial 15 days of employment, the Management team or your Team Lead will assess your performance. If your performance does not meet the company\'s standards during this evaluation period, you may be advised to seek opportunities elsewhere. Please note that no salary will be paid for these first 15 days or for any period before successful completion of this initial assessment.',
-        'During the probationary period employees are required to give 15 days\' notice, before leaving the company.',
-        'The probationary period is {{probation_period}} but may be extended by the employer.',
+        'Here is a formal statement including the evaluation during the first 15 days.',
+        'During your initial 15 days of **employment**, the Management team or your Team Lead will assess your performance. If your performance does not meet the company\'s standards during this evaluation period, you may be advised to seek opportunities elsewhere. Please note that **No salary will be paid** for these first 15 days or for any period before successful completion of this initial assessment.',
+        'During the probationary period employees are required to give **15 days\' notice**, before leaving the company.',
+        'The probationary period is **{{probation_period}}** but may be extended by employers.',
+      )),
+
+      clause(3, 'SALARY', bullets('Your CTC would be as per details enclosed in Offer letter (Annexure-A)')),
+
+      clause(4, 'DUTIES AND RESPONSIBILITIES',
+        justified('As **{{designation}}** at {{company_name}}, your responsibilities will include:', { spaceAfter: 4 }),
+        bullets(
+          'Strong knowledge in JavaScript Object Oriented Programming',
+          'Strong Knowledge of Node.js and in any framework development',
+          'Good Experience in Node.js Module/Library development',
+          'Proficient understanding of code versioning tools, such as Git',
+          'Working experience with MongoDB or equivalent persistent store (Nosql database)',
+          'Support existing and new feature bugs, prod support and fixing',
+          'Develop robust and scalable software applications using Node.js',
+          'Design and implement RESTful APIs for integration with front-end applications',
+          'Collaborate with cross-functional teams to define, design, and ship new features',
+          'Troubleshoot and debug issues, and perform code reviews to ensure high code quality',
+          'Stay up-to-date with emerging technologies and best practices',
+        ),
+        justified('To succeed in this role, we require the following qualifications and skills:', { spaceBefore: 8, spaceAfter: 4 }),
+        bullets(
+          'Proficient in Node.js and JavaScript, with a good understanding of server-side templating languages',
+          'Experience with Express.js or similar web application frameworks',
+          'Knowledge of asynchronous programming and event-driven architecture',
+          'Familiarity with databases such as MongoDB, MySQL, or PostgreSQL',
+          'Understanding of front-end technologies such as HTML5, CSS3, and JavaScript frameworks like React or AngularJS',
+          'Experience with version control systems such as Git',
+          'Excellent communication and teamwork skills',
+          'Bachelor\'s degree in Computer Science, Engineering, or related field.',
+        ),
       ),
 
-      section('3. SALARY'),
-      bullets('Your CTC would be as per details enclosed in the Offer letter (Annexure-A): {{annual_salary}} per year.'),
-
-      section('4. DUTIES AND RESPONSIBILITIES'),
-      justified('As {{designation}} at {{company_name}}, your responsibilities will include:'),
-      bullets(
-        'Carry out the work assigned by your reporting manager, {{reporting_manager}}, to the standard and within the time agreed.',
-        'Keep your work, documentation and status updates current, and raise problems early.',
-        'Collaborate with cross-functional teams to define, deliver and support the company\'s work.',
-        'Follow the company\'s processes, quality standards and tools, and keep learning the skills your role needs.',
+      clause(5, 'RULES & REGULATIONS',
+        sub('General:'),
+        justified('In order to give our personnel the best working environment possible, we expect them to abide by certain rules and policies governing leave, working hours, pay, and duties. Every {{company_name}} employee is required to abide by the ethics and discipline policies listed below, and no one is permitted to abuse the system while on the job. An employee is subject to disciplinary action if management discovers that they have violated the system.'),
+        bullets(
+          'All employees are required to arrive at work on time and follow the regular working hours outlined in their Statement of Terms and Conditions.',
+          'The company expects each employee to maintain proper decorum.',
+          'You are expected to act professionally while on the job in a way that promotes safety, productivity, and a positive work environment.',
+          'The task must be carried out in good faith, and the head must get a clear update on the work completed throughout the day.',
+          'Proper registers must be kept by the employees for the purpose of tracking and recordkeeping.',
+          'Punching is required in all circumstances for everyone.',
+          'Everyone needs to regularly update their work by EOD to respective managers and CRM.',
+          'Request permission before leaving the office during work hours.',
+          'Please don\'t cause any nuisances in the surrounding area.',
+          'The dress code must be carefully followed. At work, employees are required to dress formally. While at work, you are expected to appear tidy and professional.',
+          'Sleeping or being inattentive while working is forbidden.',
+          'During business hours, standing or sitting in the office area for unneeded work will not be permitted.',
+          'Use this number: {{company_phone}}. Your family can dial this number in case of an emergency.',
+          'The company reserves the right to revise, update, or abolish any of these rules at any time and to publish new rules or modifications thereof.',
+        ),
+        sub('Office Hours Rules:'),
+        bullets(
+          'The company\'s business hours are from Monday to Saturday, 9:00 a.m. to 6:00 p.m.',
+          'All Saturdays 2nd Half is Learning, Games and Snacks Activities Day; if your weekly work log is not completed then you can\'t join for activities.',
+          'The lunch break will be between 1:00 pm to 2:00 pm.',
+        ),
+        sub('Prohibition:'),
+        bullets(
+          'Personal mobile devices are not permitted in the workplace. No-one could keep their mobile phone with them and have to submit it to the HR.',
+          'No one permitted to use Facebook, Skype, WhatsApp, or any social media for personal use.',
+          'Use this number: {{company_phone}}. Your family can dial this number in case of an emergency.',
+          'You need HR\'s permission before breaching any of the above guidelines for using personal cell phones and social media.',
+        ),
       ),
 
-      section('5. RULES & REGULATIONS'),
-      sub('General:'),
-      justified('In order to give our personnel the best working environment possible, we expect them to abide by certain rules and policies governing leave, working hours, pay, and duties. Every {{company_name}} employee is required to abide by the ethics and discipline policies listed below, and no one is permitted to abuse the system while on the job. An employee is subject to disciplinary action if management discovers that they have violated the system.'),
-      bullets(
-        'All employees are required to arrive at work on time and follow the regular working hours outlined in their Statement of Terms and Conditions.',
-        'The company expects each employee to maintain proper decorum.',
-        'You are expected to act professionally while on the job in a way that promotes safety, productivity, and a positive work environment.',
-        'The task must be carried out in good faith, and the head must get a clear update on the work completed throughout the day.',
-        'Proper registers must be kept by the employees for the purpose of tracking and recordkeeping.',
-        'Punching is required in all circumstances for everyone.',
-        'Everyone needs to regularly update their work by EOD to respective managers and CRM.',
-        'Request permission before leaving the office during work hours.',
-        'Please don\'t cause any nuisances in the surrounding area.',
-        'The dress code must be carefully followed. At work, employees are required to dress formally and appear tidy and professional.',
-        'Sleeping or being inattentive while working is forbidden.',
-        'During business hours, standing or sitting in the office area for unneeded work will not be permitted.',
-        'Your family can call {{company_phone}} in case of an emergency.',
-        'The company reserves the right to revise, update, or abolish any of these rules at any time and to publish new rules or modifications thereof.',
-      ),
-      sub('Office Hours Rules:'),
-      bullets(
-        'The company\'s business hours are from Monday to Saturday, 9:00 a.m. to 6:00 p.m.',
-        'All Saturdays 2nd Half is Learning, Games and Snacks Activities Day; if your weekly work log is not completed then you can\'t join for activities.',
-        'The lunch break will be between 1:00 pm to 2:00 pm.',
-      ),
-      sub('Prohibition:'),
-      bullets(
-        'Personal mobile devices are not permitted in the workplace. Mobile phones have to be submitted to HR.',
-        'No one is permitted to use Facebook, Skype, WhatsApp, or any social media for personal use.',
-        'You need HR\'s permission before breaching any of the above guidelines for using personal cell phones and social media.',
-      ),
-
-      section('6. LEAVE APPLICATION RULES'),
-      sub('Leave Application Procedure:'),
-      bullets(
-        'All leave requests must be submitted via the attendance app.',
-        'Subsequently, it is mandatory to inform your Team Lead (TL) and the Human Resources (HR) department through mail.',
-      ),
-      sub('Monthly Leave Quota:'),
-      bullets(
-        'Each employee is entitled to one Paid Leave (PL) and one Sick Leave (SL) request per month.',
-        'Any additional requests beyond this allocation will be declined.',
-        'Subsequent leave requests may be submitted as Unpaid Leave (UL).',
-      ),
-      sub('Planned Leave:'),
-      justified('All employees are required to notify and apply for leaves in advance as follows:'),
-      bullets(
-        'For leave of 2 to 3 days, notification and application must be sent at least 10 days prior.',
-        'For leave of 4 to 5 days, notification and application must be sent at least 15 days prior.',
-        'For leave exceeding 5 days, notification and application must be sent at least one month prior.',
-      ),
-      sub('Approval Confirmation:'),
-      bullets('Before finalizing leave plans, ensure that both your Team Lead (TL) and the Human Resources (HR) department have approved your leave request.'),
-      sub('Emergency or Medical Leave:'),
-      bullets(
-        'In the case of emergency or medical leave, immediate application through the app is required.',
-        'Notification to your TL and HR should be made promptly in the morning.',
-      ),
-      sub('Sandwich Leave:'),
-      bullets(
-        'If you apply leave before and after a week off (Sunday) or public holidays, it counts as a Sandwich Leave.',
-        'In Sandwich Leave the weekly off and public holidays pay will also be deducted.',
-      ),
-      sub('Holidays:'),
-      bullets(
-        'Besides the gazetted public holidays observed in the Republic of India, you are entitled to Eleven (11) days of paid earned annual leave.',
-        'Annual leave shall be consumed within 1 Calendar Year (January to December).',
-        'Annual leave cannot be used to offset the period of notice required for the termination of service.',
+      clause(6, 'LEAVE APPLICATION RULES',
+        sub('Leave Application Procedure:'),
+        bullets(
+          'All leave requests must be submitted via the Cosec app.',
+          'Subsequently, it is mandatory to inform your Team Lead (TL) and the Human Resources (HR) department through Mail.',
+        ),
+        sub('Monthly Leave Quota:'),
+        bullets(
+          'Each employee is entitled to one Paid Leave (PL) and one Sick Leave (SL) request per month.',
+          'Any additional requests beyond this allocation will be declined.',
+          'Subsequent leave requests may be submitted as Unpaid Leave (UL).',
+        ),
+        sub('Planned Leave:'),
+        justified('All employees are required to notify and apply for leaves in advance as follows:'),
+        bullets(
+          'For **leave of 2 to 3 days**, notification and application must be sent at least 10 days prior.',
+          'For **leave of 4 to 5 days**, notification and application must be sent at least 15 days prior.',
+          'For **leave exceeding 5 days**, notification and application must be sent at least one month prior.',
+        ),
+        justified('Leave requests should be communicated both through email (using Zoho Mail) and via the Cosec app in accordance with company policy.', { spaceBefore: 4 }),
+        sub('Approval Confirmation:'),
+        bullets('Before finalizing leave plans, ensure that both your Team Lead (TL) and the Human Resources (HR) department have approved your leave request.'),
+        sub('Emergency or Medical Leave:'),
+        bullets(
+          'In the case of emergency or medical leave, immediate application through the app is required.',
+          'Notification to your TL and HR should be made promptly in the morning.',
+        ),
+        sub('Sandwich Leave:'),
+        bullets(
+          'If you apply leave before and after week off (Sunday) or Public Holidays, It\'s Count as a Sandwich Leave',
+          'In Sandwich Leave we will also Deduct weekly off and public holidays pay',
+        ),
+        sub('Holidays'),
+        bullets(
+          'Besides the gazetted public holidays observed in The Republic of India, you are entitled to **Eleven (11)** days of paid earned annual leave.',
+          'Annual leave shall be consumed within **1 Calendar Year** (January to December).',
+          'Annual leave cannot be used to offset the period of notice required for the termination of service.',
+        ),
       ),
 
-      section('7. NOTICE PERIOD'),
-      bullets(
-        'When you resign from the company, a notice period of {{notice_period}} is compulsory after your resignation mail (negotiable by the company).',
+      clause(7, 'NOTICE PERIOD', bullets(
+        'When you resign from the company then **{{notice_period}}** notice period is Compulsory, after your resignation mail. (It\'s Negotiable by company)',
         'During your notice period, you shall hand over to the Company or its assigned appointee, all documents and materials relating to your work and ensure a smooth transition of your duties and responsibilities.',
-        'During notice period, leave days will not be counted toward the completion of the notice period; the employee must serve the notice period fully, excluding the leave days.',
+        'During notice period, if an employee takes leave **(for example, 15 days),** those **leave days** will not be counted toward the completion of the notice period; the employee must serve the notice period fully, excluding the leave days.',
         'Failure to serve the required notice period in full authorizes the company to withhold corresponding salary as per company policy.',
-        'During notice period, the leaving employee has to take complete responsibility to train the incoming employee and complete all major work on hand for which they are accountable.',
+        'During notice period, the leaving employee has to take complete responsibility to train the incoming employee and complete all major work on hand for which he is accountable.',
         'Job experience certificate shall be given once all above-mentioned conditions are fulfilled up to satisfaction.',
-        'Experience certificate shall not be issued: i) if, for any reason, one discontinues from the job without serving a notice period; ii) if a new appointee leaves the job within the 1st year of being appointed.',
+        'Experience certificate shall not be issued: i) If for any reason, an official or personal one discontinues from the job without serving a notice period. ii) If a new appointee leaves the job within the 1st year of being appointed.',
         'Last month\'s salary shall be paid after 45 days of relieving from the office.',
         'During notice period you can not take paid/sick leaves & also you can not take leave for more than three days at a time.',
-        'If you leave the company without informing management, the company will not pay you for your last 20 working days.',
-        'If you do not serve the required notice period without a negotiation with the company, the company will deduct the salary for the unserved days, and you will not receive any blocked salary. Salary deduction = Salary for unserved days - Leave balance - Weekends of that month - Public holidays of that month.',
+        'If you leave the company without informing management, the company will **not pay you for your last 20 working days**.',
+        'If you do not serve the required {{notice_period}} notice period without a negotiation with the company, the company will deduct the salary for the unserved days. Additionally, you will not receive any blocked salary. The deduction will be calculated as follows: **Salary deduction = Salary for unserved days - Leave balance - Weekends of that month - Public holidays of that month.**',
+      )),
+
+      clause(8, 'TERMINATION', bullets(
+        'The Company has the right to give immediate termination of your services if your performance is below average or in such a case where you are found guilty of misdemeanour, misconduct, negligence or breach of any of the terms in this Letter of Appointment.',
+      )),
+
+      clause(9, 'LATE MARK DEDUCTION',
+        sub('Attendance'),
+        justified('The below will be applicable to all the staff members of {{company_name}}'),
+        bullets(
+          'It will be mandated for all to swipe their Log-In & Log-Out through **Biometric** or **Smart Card** only.',
+          'Flexible working hours are implemented to **support work-life balance** and **employee convenience**.',
+          'Employees are allowed a **grace period of 10 minutes for punch out/logout without penalty.**',
+          '**No late marks** will be recorded during the grace period.',
+          'Employees are expected to complete their total working hours within the flexible timing window.',
+          'This policy is designed to maintain productivity while providing **flexibility to employees.**',
+          'The staff will be required to notify the HR team if they face any issue with the **Biometric login/ Web Clock-In** via mail immediately.',
+          'If staff is unable to Clock-In on any particular day, then they **need to mail** an HR with their **In-Time** for that day keeping their reporting manager in loop.',
+          'For any day, if the Log-In & Log-Out details are not available, then it will be marked as a Full Day Unpaid Leave.',
+          'EOD it will be mandated for the staff to do **"Web Clock-In"** & **"Web Clock-Out"** from their CRM & Also add the Comment about your Work update. If it is not done then it counts as a Half day or Absent.',
+        ),
+        sub('Work from Home'),
+        bullets(
+          'WFH requests have to be sent via Mail & Message to the TL+HR.',
+          'Each employee is allowed to take only one Work From Home (WFH) day per month, and it must be approved by the Team Lead (TL) and HR.',
+          'After completing the WFH day, the employee is required to submit a detailed work report via email to their respective TL, with HR and Manager copied (CC) on the mail.',
+          'WFH requests will be acceptable with valid reason only.',
+          'WFH can be done only after taking prior approval.',
+          'All WFH approvals will be subject to the discussions between TL & HR.',
+          'If the WFH requests are approved, then it will be mandated for the staff to do **"Web Clock-In"** & **"Web Clock-Out"** from their respective systems at home.',
+          'All the processes about Late Mark deductions will be applicable to the staff WFH also. Hence, it will be mandated to "Web Clock-In" & "Web Clock-Out", when you are starting for the day and when you are ending for the day.',
+          'In case, if the staff fails to Web Clock-In while WFH due to any reason then it will be considered as a Late Mark.',
+        ),
       ),
 
-      section('8. TERMINATION'),
-      bullets('The Company has the right to give immediate termination of your services if your performance is below average or in such a case where you are found guilty of misdemeanour, misconduct, negligence or breach of any of the terms in this Letter of Appointment.'),
-
-      section('9. LATE MARK DEDUCTION'),
-      sub('Attendance:'),
-      justified('The below will be applicable to all the staff members of {{company_name}}:'),
-      bullets(
-        'It will be mandated for all to swipe their Log-In & Log-Out through Biometric or Smart Card only.',
-        'Flexible working hours are implemented to support work-life balance and employee convenience.',
-        'Employees are allowed a grace period of 10 minutes for punch out/logout without penalty. No late marks will be recorded during the grace period.',
-        'Employees are expected to complete their total working hours within the flexible timing window.',
-        'The staff will be required to notify the HR team immediately by mail if they face any issue with the Biometric login / Web Clock-In.',
-        'If staff is unable to Clock-In on any particular day, then they need to mail HR with their In-Time for that day keeping their reporting manager in loop.',
-        'For any day, if the Log-In & Log-Out details are not available, then it will be marked as a Full Day Unpaid Leave.',
-        'At EOD it is mandatory to do \"Web Clock-In\" & \"Web Clock-Out\" from the CRM and add a comment about your work update; otherwise it counts as a Half day or Absent.',
-      ),
-      sub('Work from Home:'),
-      bullets(
-        'WFH requests have to be sent via Mail & Message to the TL and HR.',
-        'Each employee is allowed only one Work From Home (WFH) day per month, approved by the Team Lead (TL) and HR, with a valid reason and prior approval.',
-        'After completing the WFH day, the employee must submit a detailed work report via email to their TL, with HR and Manager copied (CC).',
-        'Approved WFH staff must do \"Web Clock-In\" & \"Web Clock-Out\" from their systems at home; Late Mark rules apply to WFH too, and a missed Web Clock-In counts as a Late Mark.',
-      ),
-
-      section('10. CONFIDENTIALITY'),
-      bullets(
+      clause(10, 'CONFIDENTIALITY', bullets(
         'You shall not disclose to any third party any confidential information obtained during your course of employment unless expressly authorized by the Company.',
         'Confidential information for the purposes of this contract includes and is not limited to trade secrets, business plans, strategies, financial information and any other information that will affect the Company\'s competitive position.',
         'Your obligations to maintain confidentiality shall apply after your employment until such time that the information is no longer confidential or has been made public by the Company.',
         'You shall not without the prior written consent of the Company destroy, make copies, duplicate or reproduce in any form the Company\'s confidential information.',
-      ),
+      )),
 
-      section('11. CRITERIA FOR INCREMENT'),
-      bullets(
+      clause(11, 'CRITERIA FOR INCREMENT', bullets(
         'Increment will be given from April to April every year, and any employee who joins from 1st October will be eligible for increment from April after completing one year of employment.',
-        'The incentive will depend on your dedication throughout the year and shall be measured on the deadlines you meet, desk time performance and overall performance at the company.',
-      ),
-      section('12. INCREMENT STANDARDS'),
-      bullets(
-        'Yearly 10% or above depending on your current basic salary, and extra increment on outstanding performance at work, observed throughout the year.',
-        'The increment will not be given if one fails to work sincerely and efficiently.',
-      ),
-      section('13. CONFIDENTIALITY OF LETTER OF APPOINTMENT'),
-      justified('The content of this Letter of Appointment is \"Private and Confidential\" and you should not communicate the information to any parties within or outside the Company.'),
-      section('14. GOVERNING LAW'),
-      justified('This Letter of Appointment shall be governed by and construed in accordance with the Indian Companies Act, 2013 and all amendments applicable thereafter.'),
+        'The incentive will depend on your dedication throughout the year and shall be measured on the deadline you meet, desk time performance and overall performance at the company.',
+      )),
 
-      justified('Please confirm your acceptance of the above terms and conditions by signing this Letter. Request you to sign on each page. Rules shall be updated from time to time for the development of the company.', { spaceBefore: 12 }),
-      p('Yours faithfully,', { spaceBefore: 12, spaceAfter: 36 }),
-      p('{{signatory_name}}\n{{signatory_designation}}, {{company_name}}', { spaceAfter: 20 }, bold),
-      { type: 'heading', attrs: { level: 3, ...noBlock, spaceBefore: 12, spaceAfter: 6 }, content: withPlaceholders("EMPLOYEE\'S ACKNOWLEDGEMENT") },
-      p('I accept and agree to the above-stated terms and conditions.', { spaceAfter: 24 }),
-      p('Signature: ____________________\nName: {{candidate_name}}\nDate: ____________________', {}, bold),
+      clause(12, 'INCREMENT STANDARDS', bullets(
+        'Yearly 10% or above depending on your current basic salary for all the technical staff members and extra increment on your outstanding performance at work, which will be observed throughout the year.',
+        'The increment will not be given if one fails to work sincerely and efficiently.',
+      )),
+
+      clause(13, 'CONFIDENTIALITY OF LETTER OF APPOINTMENT',
+        justified('The content of this Letter of Appointment is "Private and Confidential" and you should not communicate the information to any parties within or outside the Company.'),
+      ),
+
+      clause(14, 'GOVERNING LAW',
+        justified('This Letter of Appointment shall be governed by and construed in accordance with the Indian Companies Act, 2013 and all amendments applicable thereafter.'),
+      ),
+
+      { type: 'pageBreak' },
+      justified('Please confirm your acceptance of the above terms and conditions by signing this Letter. Request you to sign on each page. Rules shall be updated from time to time for the development of the company.', { spaceAfter: 18 }),
+      p('Yours faithfully,', { spaceAfter: 48 }),
+      p('{{signatory_name}}\n{{signatory_designation}}, {{company_name}}', { spaceAfter: 28 }, bold),
+      p('EMPLOYEE\'S ACKNOWLEDGEMENT', { spaceAfter: 0 }, bold),
+      p('I accept and agree to the above-stated terms and conditions.', { spaceAfter: 48 }),
+      p('Signature:\nName: {{candidate_name}}\nDate: {{today}}', {}, bold),
     ],
   };
 }
@@ -923,15 +981,17 @@ function standardNda(): DocNode {
   return {
     type: 'doc',
     content: [
-      { type: 'heading', attrs: { level: 1, ...noBlock, textAlign: 'center', spaceAfter: 14 }, content: withPlaceholders('EMPLOYEE CONFIDENTIALITY AND\nNON-DISCLOSURE AGREEMENT') },
-      justified('FOR GOOD CONSIDERATION, and in consideration of my employment or continued employment by \"{{company_name}}\", I, the undersigned employee, {{candidate_name}}, hereby agree to the terms of this agreement:', { spaceAfter: 8 }),
+      { type: 'heading', attrs: { level: 3, ...noBlock, textAlign: 'center', spaceAfter: 14 }, content: withPlaceholders('EMPLOYEE CONFIDENTIALITY AND\nNON-DISCLOSURE AGREEMENT') },
+      justified('FOR GOOD CONSIDERATION, and in consideration of my employment or continued employment by "{{company_name}}", I, the undersigned employee, hereby agree to the terms of this agreement:'),
+
       section('1. CONFIDENTIAL INFORMATION'),
-      justified('a. Company Information: I agree at all times during the term of my employment and thereafter, to hold in strictest confidence, and not to use, except for the benefit of the Company, or to disclose to any person, firm, or corporation without the written authorization of the Company, any Confidential Information of the Company. I understand that \"Confidential Information\" means any Company proprietary information, technical data, trade secrets or know-how, including, but not limited to, research, product plans, products, services, customer lists, markets, software, developments, inventions, processes, formulas, technology, designs, drawings, engineering, hardware configuration information, marketing, finances or other business information disclosed to me by the Company either directly or indirectly.'),
-      justified('b. Exceptions: The foregoing obligations and restrictions do not apply to that part of the Confidential Information that I can demonstrate:'),
-      p('i. was available or became generally available to the public other than as a result of a disclosure by me; or\nii. was required by law to make disclosures which are prohibited or otherwise constrained by this Agreement, provided, that I shall:', { indent: 8, textAlign: 'justify' }),
-      p('(A) provide the Company with prompt notice of any such request(s) so that the Company may seek an appropriate protective order or other appropriate remedy &\n(B) provide reasonable assistance to the Company in obtaining any such protective order. If such protective order or other remedy is not obtained or the Company grants a waiver hereunder, then I may furnish that portion (and only that portion) of the Confidential Information which, in the written opinion of counsel reasonably acceptable to the Company, I am legally compelled or am otherwise required to disclose;\n(C) provided, that I shall use reasonable efforts to obtain reliable assurance that confidential treatment will be accorded any Confidential Information so disclosed.', { indent: 16, textAlign: 'justify' }),
-      justified('c. Former Employment Information: I agree during my employment with the Company, not to improperly use or disclose any proprietary information or trade secrets of any former or concurrent employer or other person or entity and not bring onto the premises of the Company any unpublished document or proprietary information belonging to any such employer, person or entity unless consented to in writing by such employer, person or entity.'),
-      justified('d. Third Party Information: I recognize that the Company has received and in the future will receive from third parties their confidential or proprietary information subject to a duty on the Company\'s part to maintain the confidentiality of such information and to use it only for certain limited purposes. I agree to hold all such confidential or proprietary information in the strictest confidence and not to disclose it to any person, firm, or corporation or to use it except as necessary in carrying out my work for the Company consistent with the Company\'s agreement with such third party.'),
+      justified('***a. Company Information:*** I agree at all times during the term of my employment and thereafter, to hold in strictest confidence, and not to use, except for the benefit of the Company, or to disclose to any person, firm, or corporation without the written authorization of the Company, any Confidential Information of the Company. I understand that "Confidential Information" means any Company proprietary information, technical data, trade secrets or know-how, including, but not limited to, research, product plans, products, services, customer lists, markets, software, developments, inventions, processes, formulas, technology, designs, drawings, engineering, hardware configuration information, marketing, finances or other business information disclosed to me by the Company either directly or indirectly.', { spaceAfter: 0 }),
+      justified('***b. Exceptions:*** The foregoing obligations and restrictions do not apply to that part of the Confidential Information that I can demonstrate:', { spaceAfter: 0 }),
+      justified('i. was available or became generally available to the public other than as a result of a disclosure by me; or\nii. was required by law to make disclosures which are prohibited or otherwise constrained by this Agreement, provided, that I shall:', { indent: 12, spaceAfter: 0 }),
+      justified('(A) provide the Company with prompt notice of any such request(s) so that the Company may seek an appropriate protective order or other appropriate remedy &\n(B) provide reasonable assistance to the Company in obtaining any such protective order. If such protective order or other remedy is not obtained or the Company grants a waiver hereunder, then I may furnish that portion (and only that portion) of the Confidential Information which, in the written opinion of counsel reasonably acceptable to the Company, I am legally compelled or am otherwise required to disclose;\n(C) provided, that I shall use reasonable efforts to obtain reliable assurance that confidential treatment will be accorded any Confidential Information so disclosed.', { indent: 24, spaceAfter: 12 }),
+      justified('***c. Former Employment Information:*** I agree during my employment with the Company, not to improperly use or disclose any proprietary information or trade secrets of any former or concurrent employer or other person or entity and not bring onto the premises of the Company any unpublished document or proprietary information belonging to any such employer, person or entity unless consented to in writing by such employer, person or entity.', { spaceAfter: 0 }),
+      justified('***d. Third Party Information:*** I recognize that the Company has received and in the future will receive from third parties their confidential or proprietary information subject to a duty on the Company\'s part to maintain the confidentiality of such information and to use it only for certain limited purposes. I agree to hold all such confidential or proprietary information in the strictest confidence and not to disclose it to any person, firm, or corporation or to use it except as necessary in carrying out my work for the Company consistent with the Company\'s agreement with such third party.'),
+
       section('2. RETURN OF PROPERTY'),
       justified('Upon termination of my employment, I will return to the Company, retaining no copies or notes, all documents relating to the Company\'s business including, but not limited to, reports, abstracts, lists, correspondence, information, computer files, computer disks, and all other materials and all copies of such material, obtained by me during my employment with the Company.'),
       section('3. NOTIFICATION OF FUTURE EMPLOYER'),
@@ -947,11 +1007,16 @@ function standardNda(): DocNode {
       section('8. COUNTERPARTS / ELECTRONIC SIGNATURES'),
       justified('This Agreement may be executed in one or more counterparts, each of which shall be deemed an original but all of which shall constitute one and the same instrument. For purposes of this Agreement, the use of a facsimile, e-mail, or other electronic media shall have the same force and effect as an original signature.'),
       section('9. NON-COMPETE CLAUSE'),
-      justified('If you resign from the Company, the Employee agrees not to continue or commence employment with any of the clients of the Company for a period of one year.'),
+      justified('If you resign from Company, the Employee agrees not to continue or commence employment with any of our clients of Company for a period of one year.'),
       section('10. GOVERNING LAW'),
       justified('This Agreement shall be governed by the laws of India.'),
-      justified('IN WITNESS WHEREOF, the parties below hereby execute this Agreement on {{today}}.', { spaceBefore: 14, spaceAfter: 40 }),
-      p('Accepted and Acknowledged\n\nSignature: ____________________\n{{candidate_name}}', {}, bold),
+
+      justified('IN WITNESS WHEREOF, the parties below hereby execute this Agreement on **{{today}}**', { indent: 12, spaceBefore: 14, spaceAfter: 60 }),
+      {
+        type: 'table',
+        attrs: { alignment: 'center' },
+        content: [{ type: 'tableRow', content: [plainCell('Accepted and Acknowledged', 'left'), plainCell('**{{candidate_name}}**', 'right')] }],
+      },
     ],
   };
 }

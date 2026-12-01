@@ -4,6 +4,7 @@ import { AuthenticatedTenantUser } from '@/common/interfaces/authenticated-user.
 import { CANDIDATE_STATUSES, CandidateStatus } from './onboarding-workflow';
 import { isTimeZone } from './interviews.service';
 import { OffersService } from './offers.service';
+import { CandidateLetterDocumentsService } from './candidate-letter-documents.service';
 
 /** Statuses of candidates who have been selected and have not yet joined or dropped out. */
 const JOINING_PIPELINE: CandidateStatus[] = ['SELECTED', 'OFFER_SENT', 'OFFER_ACCEPTED', 'DOCUMENT_COLLECTION', 'VERIFICATION', 'READY_TO_JOIN'];
@@ -41,6 +42,7 @@ export class OnboardingDashboardService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly offers: OffersService,
+    private readonly letters: CandidateLetterDocumentsService,
   ) {}
 
   /** Counts from this workspace's records only; each comes with the filter that lists them. */
@@ -53,7 +55,7 @@ export class OnboardingDashboardService {
     const undecided = { tenant_id: tenantId, interview_status: { not: 'CANCELLED' }, decision: null, scheduled_start: { lt: now } };
 
     await this.offers.expireDue(tenantId);
-    const [byStatus, interviewsToday, awaitingDecision, myFeedbackDue, joiningSoon, offersAwaitingApproval, myApprovals, offersAwaitingResponse, documentsToVerify] = await Promise.all([
+    const [byStatus, interviewsToday, awaitingDecision, myFeedbackDue, joiningSoon, offersAwaitingApproval, myApprovals, offersAwaitingResponse, documentsToVerify, myLetterApprovals] = await Promise.all([
       this.prisma.rndtechnosoft_candidates.groupBy({ by: ['candidate_status'], where: active, _count: { _all: true } }),
       this.prisma.rndtechnosoft_interviews.count({
         where: { tenant_id: tenantId, interview_status: { not: 'CANCELLED' }, scheduled_start: { gte: today.start, lt: today.end } },
@@ -71,6 +73,7 @@ export class OnboardingDashboardService {
       this.prisma.rndtechnosoft_candidates.count({
         where: { ...active, rndtechnosoft_candidate_document_requests: { some: { rndtechnosoft_candidate_document_files: { some: { review_status: 'PENDING_REVIEW' } } } } },
       }),
+      this.letters.lettersAwaitingApprovalBy(tenantId, actor.tenantMemberId),
     ]);
 
     const counts = Object.fromEntries(CANDIDATE_STATUSES.map((status) => [status, 0])) as Record<CandidateStatus, number>;
@@ -87,6 +90,7 @@ export class OnboardingDashboardService {
       joiningSoon: { count: joiningSoon, from: today.date, to: soon },
       offersAwaitingApproval,
       myApprovalsDue: myApprovals.length,
+      myLetterApprovalsDue: myLetterApprovals.length,
       offersAwaitingResponse,
       candidatesWithDocumentsToVerify: documentsToVerify,
     };

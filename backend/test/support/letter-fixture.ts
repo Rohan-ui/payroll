@@ -14,6 +14,8 @@ export async function createLetterFixture(prisma: PrismaClient) {
   const tenantId = randomUUID();
   const userId = randomUUID();
   const memberId = randomUUID();
+  const approverUserId = randomUUID();
+  const approverMemberId = randomUUID();
   const candidateId = randomUUID();
   const templateId = randomUUID();
   const versionId = randomUUID();
@@ -23,6 +25,16 @@ export async function createLetterFixture(prisma: PrismaClient) {
     await prisma.rndtechnosoft_tenants.create({ data: { id: tenantId, tenant_code: `LTR${suffix.toUpperCase()}`, legal_name: 'Rndtechnosoft Test Pvt Ltd', display_name: 'Rndtechnosoft' } });
     await prisma.rndtechnosoft_users.create({ data: { id: userId, email: `letters-${suffix}@rnd.test`, display_name: 'Letters Admin', user_status: 'ACTIVE' } });
     await prisma.rndtechnosoft_tenant_members.create({ data: { id: memberId, tenant_id: tenantId, user_id: userId, membership_status: 'ACTIVE', joined_at: new Date() } });
+    // A second member, so a letter can be approved by someone other than whoever submitted it.
+    await prisma.rndtechnosoft_users.create({ data: { id: approverUserId, email: `letters-approver-${suffix}@rnd.test`, display_name: 'Letters Approver', user_status: 'ACTIVE' } });
+    await prisma.rndtechnosoft_tenant_members.create({ data: { id: approverMemberId, tenant_id: tenantId, user_id: approverUserId, membership_status: 'ACTIVE', joined_at: new Date() } });
+    // The approver holds the two permissions that let someone approve a letter, through a role.
+    const permissions = await prisma.rndtechnosoft_permissions.findMany({ where: { permission_code: { in: ['onboarding.offers.approve', 'onboarding.documents.manage'] } }, select: { id: true } });
+    if (permissions.length !== 2) throw new Error('The permission catalogue is not seeded.');
+    const roleId = randomUUID();
+    await prisma.rndtechnosoft_roles.create({ data: { id: roleId, tenant_id: tenantId, role_code: 'LETTER_APPROVER', role_name: 'Letter approver' } });
+    await prisma.rndtechnosoft_role_permissions.createMany({ data: permissions.map((perm) => ({ id: randomUUID(), tenant_id: tenantId, role_id: roleId, permission_id: perm.id })) });
+    await prisma.rndtechnosoft_tenant_member_roles.create({ data: { id: randomUUID(), tenant_id: tenantId, tenant_member_id: approverMemberId, role_id: roleId } });
     const departmentId = randomUUID();
     await prisma.rndtechnosoft_departments.create({ data: { id: departmentId, tenant_id: tenantId, department_code: 'TECH', department_name: 'TECH' } });
     await prisma.rndtechnosoft_candidates.create({
@@ -54,7 +66,7 @@ export async function createLetterFixture(prisma: PrismaClient) {
     throw error;
   }
 
-  return { tenantId, candidateId, memberId, cleanup };
+  return { tenantId, candidateId, memberId, approverMemberId, approverUserId, cleanup };
 }
 
 /**
@@ -85,6 +97,10 @@ async function cleanupTenant(prisma: PrismaClient, tenantId: string) {
   await prisma.rndtechnosoft_document_templates.deleteMany({ where: scope });
   await prisma.rndtechnosoft_email_templates.deleteMany({ where: scope });
   await prisma.rndtechnosoft_audit_logs.deleteMany({ where: scope });
+  await prisma.rndtechnosoft_onboarding_notifications.deleteMany({ where: scope });
+  await prisma.rndtechnosoft_tenant_member_roles.deleteMany({ where: scope });
+  await prisma.rndtechnosoft_role_permissions.deleteMany({ where: scope });
+  await prisma.rndtechnosoft_roles.deleteMany({ where: scope });
   await prisma.rndtechnosoft_tenant_members.deleteMany({ where: scope });
   await prisma.rndtechnosoft_tenants.deleteMany({ where: { id: tenantId } });
   await prisma.rndtechnosoft_users.deleteMany({ where: { id: { in: users.map((m) => m.user_id) }, email: { startsWith: 'letters-' } } });

@@ -63,10 +63,14 @@ const KIND_DISPLAY_NAMES: Record<string, string> = {
   APPRAISAL_LETTER: 'Appraisal Letter',
 };
 
+/**
+ * A letter is drafted, submitted for approval (IN_REVIEW), approved or sent
+ * back by someone other than whoever submitted it, and only then sent.
+ */
 export const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
-  DRAFT: ['IN_REVIEW', 'APPROVED', 'REJECTED', 'WITHDRAWN'],
+  DRAFT: ['IN_REVIEW', 'WITHDRAWN'],
   IN_REVIEW: ['DRAFT', 'APPROVED', 'REJECTED', 'WITHDRAWN'],
-  APPROVED: ['SENT', 'IN_REVIEW', 'REJECTED', 'WITHDRAWN'],
+  APPROVED: ['SENT', 'DRAFT', 'WITHDRAWN'],
   SENT: ['DELIVERED', 'VIEWED', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
   DELIVERED: ['VIEWED', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
   VIEWED: ['ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
@@ -75,6 +79,20 @@ export const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
   EXPIRED: ['DRAFT', 'WITHDRAWN'],
   WITHDRAWN: ['DRAFT'],
 };
+
+/** Statuses a letter reaches once it has gone to the candidate. */
+const SENT_STATUSES = ['SENT', 'DELIVERED', 'VIEWED', 'ACCEPTED'];
+/** Statuses whose approval (or pending review) an edit cancels. */
+const APPROVAL_VOIDED_BY_EDIT = ['IN_REVIEW', 'APPROVED'];
+/** Who may approve a letter: the same people who approve offers. */
+const LETTER_APPROVE_PERMISSION = 'onboarding.offers.approve';
+
+/** A sent letter is a record of what the candidate received; it is withdrawn before it changes. */
+function assertEditable(status: string) {
+  if (SENT_STATUSES.includes(status)) {
+    throw new ConflictException('This letter has already been sent to the candidate. Withdraw it first, then edit it and submit it for approval again.');
+  }
+}
 
 export function sanitizeFilename(name: string): string {
   return name.trim().replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_{2,}/g, '_');
@@ -497,7 +515,6 @@ export class CandidateLetterDocumentsService {
           where: { id: existing.id },
           data: {
             document_title: dto.documentTitle.trim(),
-            document_status: dto.documentStatus ?? existing.document_status,
             updated_by_tenant_member_id: actor.tenantMemberId,
             updated_at: new Date(),
           },
@@ -507,7 +524,7 @@ export class CandidateLetterDocumentsService {
           await this.syncOfferForDocument(this.prisma, tenantId, candidateId, {
             id: existing.id,
             documentTitle: dto.documentTitle.trim(),
-            documentStatus: dto.documentStatus ?? existing.document_status,
+            documentStatus: existing.document_status,
             renderedTitle: renderedTitle || dto.documentTitle.trim(),
             renderedBody,
             renderedDocument: parsedDoc,
@@ -528,9 +545,11 @@ export class CandidateLetterDocumentsService {
         };
       }
 
+      assertEditable(existing.document_status);
       const newVersionNumber = existing.version_number + 1;
 
       const result = await this.prisma.$transaction(async (tx) => {
+        const nextStatus = await this.statusAfterEdit(tx, tenantId, existing, actor.tenantMemberId);
         // Create new immutable version record
         await tx.rndtechnosoft_candidate_document_versions.create({
           data: {
@@ -554,7 +573,7 @@ export class CandidateLetterDocumentsService {
           data: {
             document_title: dto.documentTitle.trim(),
             document_type: dto.documentType || existing.document_type,
-            document_status: dto.documentStatus ?? existing.document_status,
+            document_status: nextStatus,
             rendered_title: renderedTitle || dto.documentTitle.trim(),
             rendered_body: renderedBody,
             rendered_document: parsedDoc as object,
@@ -575,7 +594,7 @@ export class CandidateLetterDocumentsService {
           await this.syncOfferForDocument(tx, tenantId, candidateId, {
             id: existing.id,
             documentTitle: dto.documentTitle.trim(),
-            documentStatus: dto.documentStatus ?? existing.document_status,
+            documentStatus: nextStatus,
             renderedTitle: renderedTitle || dto.documentTitle.trim(),
             renderedBody,
             renderedDocument: parsedDoc,
@@ -624,7 +643,7 @@ export class CandidateLetterDocumentsService {
           template_version_id: dto.templateVersionId ?? null,
           document_title: dto.documentTitle.trim(),
           document_type: dto.documentType,
-          document_status: dto.documentStatus ?? 'DRAFT',
+          document_status: 'DRAFT',
           rendered_title: renderedTitle || dto.documentTitle.trim(),
           rendered_body: renderedBody,
           rendered_document: parsedDoc as object,
@@ -661,7 +680,7 @@ export class CandidateLetterDocumentsService {
         await this.syncOfferForDocument(tx, tenantId, candidateId, {
           id: newDocId,
           documentTitle: dto.documentTitle.trim(),
-          documentStatus: dto.documentStatus ?? 'DRAFT',
+          documentStatus: 'DRAFT',
           renderedTitle: renderedTitle || dto.documentTitle.trim(),
           renderedBody,
           renderedDocument: parsedDoc,
@@ -849,13 +868,37 @@ export class CandidateLetterDocumentsService {
         documentTitle: dto.documentTitle ?? 'Document',
         documentType: 'CUSTOM_HR',
         document: dto.document,
-        documentStatus: dto.documentStatus,
         layout: dto.layout,
         changelogNote: dto.changelogNote,
         expectedVersionNumber: dto.expectedVersionNumber,
       },
       actor,
     );
+  }
+
+  /** Approving (or rejecting) a letter takes an approver who is not the person who submitted it. */
+  private async assertMayDecideApproval(tenantId: string, documentId: string, memberId: string) {
+    await this.access.assertHoldsAll(tenantId, memberId, [LETTER_APPROVE_PERMISSION], 'Only someone allowed to approve offers can approve or reject a letter.');
+    const submitted = await this.prisma.rndtechnosoft_candidate_document_status_history.findFirst({
+      where: { tenant_id: tenantId, document_id: documentId, to_status: 'IN_REVIEW' },
+      orderBy: { created_at: 'desc' },
+      select: { changed_by_tenant_member_id: true },
+    });
+    if (submitted?.changed_by_tenant_member_id === memberId) {
+      throw new ForbiddenException('You submitted this letter for approval, so someone else has to approve or reject it.');
+    }
+  }
+
+  /** An edit voids an approval or a pending review, so the new wording is approved before it is sent. */
+  private async statusAfterEdit(tx: Prisma.TransactionClient, tenantId: string, doc: { id: string; document_status: string }, memberId: string) {
+    if (!APPROVAL_VOIDED_BY_EDIT.includes(doc.document_status)) return doc.document_status;
+    await tx.rndtechnosoft_candidate_document_status_history.create({
+      data: {
+        id: randomUUID(), tenant_id: tenantId, document_id: doc.id, from_status: doc.document_status, to_status: 'DRAFT',
+        reason: 'The letter was edited, so it needs approval again.', is_override: false, changed_by_tenant_member_id: memberId,
+      },
+    });
+    return 'DRAFT';
   }
 
   /**
@@ -905,6 +948,9 @@ export class CandidateLetterDocumentsService {
 
       if (['REJECTED', 'WITHDRAWN'].includes(targetStatus) && !dto.reason?.trim()) {
         throw new BadRequestException(`A reason is required when transitioning status to ${targetStatus}.`);
+      }
+      if (currentStatus === 'IN_REVIEW' && ['APPROVED', 'REJECTED'].includes(targetStatus)) {
+        await this.assertMayDecideApproval(tenantId, doc.id, actor.tenantMemberId);
       }
     }
 
@@ -1016,13 +1062,125 @@ export class CandidateLetterDocumentsService {
       },
     });
 
+    const notifications = isOverride ? [] : await this.notifyApproval(tenantId, { ...doc, document_status: targetStatus }, currentStatus, updated.updated_at, dto.reason, actor);
+
     return {
       id: updated.id,
       documentStatus: updated.document_status,
       currentStatus: updated.document_status,
       status: updated.document_status,
       updatedAt: updated.updated_at,
+      notifications,
     };
+  }
+
+  /**
+   * Who to tell about an approval step: every approver (but the submitter) when
+   * a letter is submitted, and the submitter when it is approved, rejected or
+   * sent back. An email that fails is recorded by the mailer, never thrown.
+   */
+  private async notifyApproval(
+    tenantId: string,
+    doc: { id: string; candidate_id: string | null; document_title: string; document_status: string },
+    fromStatus: string,
+    at: Date,
+    reason: string | undefined,
+    actor: AuthenticatedTenantUser,
+  ) {
+    const submitted = doc.document_status === 'IN_REVIEW';
+    const decided = fromStatus === 'IN_REVIEW' && ['APPROVED', 'REJECTED', 'DRAFT'].includes(doc.document_status);
+    if (!doc.candidate_id || (!submitted && !decided)) return [];
+    const candidate = await this.prisma.rndtechnosoft_candidates.findFirst({ where: { tenant_id: tenantId, id: doc.candidate_id }, select: { full_name: true } });
+    const about = `${doc.document_title} for ${candidate?.full_name ?? 'a candidate'}`;
+
+    let recipients: { id: string; email: string }[];
+    let subject: string;
+    let text: string;
+    if (submitted) {
+      recipients = (await this.letterApprovers(tenantId)).filter((m) => m.id !== actor.tenantMemberId);
+      subject = `Letter awaiting your approval: ${candidate?.full_name ?? doc.document_title}`;
+      text = `${actor.displayName || 'A colleague'} submitted ${about} for approval. Open Onboarding > Letters awaiting approval to review it.`;
+    } else {
+      const submitter = await this.prisma.rndtechnosoft_candidate_document_status_history.findFirst({
+        where: { tenant_id: tenantId, document_id: doc.id, to_status: 'IN_REVIEW' },
+        orderBy: { created_at: 'desc' },
+        select: { changed_by: { select: { id: true, rndtechnosoft_users: { select: { email: true } } } } },
+      });
+      const member = submitter?.changed_by;
+      recipients = member && member.id !== actor.tenantMemberId ? [{ id: member.id, email: member.rndtechnosoft_users.email }] : [];
+      const outcome = doc.document_status === 'APPROVED' ? 'approved' : doc.document_status === 'REJECTED' ? 'rejected' : 'sent back for changes';
+      subject = `Letter ${outcome}: ${candidate?.full_name ?? doc.document_title}`;
+      text = `${actor.displayName || 'An approver'} ${outcome} ${about}.${reason?.trim() ? ` Note: ${reason.trim()}` : ''}${doc.document_status === 'APPROVED' ? ' It can now be sent to the candidate.' : ''}`;
+    }
+
+    const outcomes = [];
+    for (const r of recipients) {
+      outcomes.push(await this.onboardingMailer.send({
+        tenantId,
+        idempotencyKey: `letter:${doc.id}:${doc.document_status}:${at.getTime()}:${r.id}`,
+        templateCode: submitted ? 'LETTER_APPROVAL_REQUEST' : 'LETTER_APPROVAL_OUTCOME',
+        initiatedBy: actor,
+        to: r.email,
+        subject,
+        text,
+        html: `<p>${escapeHtml(text)}</p>`,
+        candidateId: doc.candidate_id,
+      }));
+    }
+    return outcomes;
+  }
+
+  /** Active members who can approve letters: they hold the approve permission and can manage documents. */
+  private async letterApprovers(tenantId: string): Promise<{ id: string; email: string }[]> {
+    const holds = (code: string) => ({
+      rndtechnosoft_tenant_member_roles: {
+        some: { tenant_id: tenantId, rndtechnosoft_roles: { role_status: 'ACTIVE', rndtechnosoft_role_permissions: { some: { rndtechnosoft_permissions: { permission_code: code } } } } },
+      },
+    });
+    const members = await this.prisma.rndtechnosoft_tenant_members.findMany({
+      where: { tenant_id: tenantId, membership_status: 'ACTIVE', archived_at: null, AND: [holds(LETTER_APPROVE_PERMISSION), holds('onboarding.documents.manage')] },
+      select: { id: true, rndtechnosoft_users: { select: { email: true } } },
+      take: 50,
+    });
+    return members.map((m) => ({ id: m.id, email: m.rndtechnosoft_users.email }));
+  }
+
+  /**
+   * Letters submitted for approval that this member may approve: not ones they
+   * submitted themselves. Empty for someone who can't approve letters.
+   */
+  async lettersAwaitingApprovalBy(tenantId: string, memberId: string) {
+    const held = await this.access.getMemberPermissions(tenantId, memberId);
+    if (!held.includes(LETTER_APPROVE_PERMISSION) || !held.includes('onboarding.documents.manage')) return [];
+    const docs = await this.prisma.rndtechnosoft_candidate_documents.findMany({
+      where: { tenant_id: tenantId, document_status: 'IN_REVIEW', candidate_id: { not: null }, rndtechnosoft_candidates: { archived_at: null } },
+      orderBy: { updated_at: 'asc' },
+      take: 100,
+      select: { id: true, candidate_id: true, document_title: true, document_type: true, updated_at: true, rndtechnosoft_candidates: { select: { full_name: true, candidate_code: true } } },
+    });
+    if (docs.length === 0) return [];
+    const submissions = await this.prisma.rndtechnosoft_candidate_document_status_history.findMany({
+      where: { tenant_id: tenantId, document_id: { in: docs.map((d) => d.id) }, to_status: 'IN_REVIEW' },
+      orderBy: { created_at: 'desc' },
+      select: { document_id: true, created_at: true, changed_by_tenant_member_id: true, changed_by: { select: { rndtechnosoft_users: { select: { display_name: true } } } } },
+    });
+    const latest = new Map<string, (typeof submissions)[number]>();
+    for (const row of submissions) if (!latest.has(row.document_id)) latest.set(row.document_id, row);
+    return docs
+      .filter((d) => latest.get(d.id)?.changed_by_tenant_member_id !== memberId)
+      .map((d) => {
+        const by = latest.get(d.id);
+        return {
+          id: d.id,
+          candidateId: d.candidate_id as string,
+          candidateName: d.rndtechnosoft_candidates?.full_name ?? '',
+          candidateCode: d.rndtechnosoft_candidates?.candidate_code ?? '',
+          documentTitle: d.document_title,
+          typeLabel: KIND_DISPLAY_NAMES[d.document_type] ?? d.document_type,
+          submittedBy: by?.changed_by?.rndtechnosoft_users.display_name ?? null,
+          submittedAt: (by?.created_at ?? d.updated_at).toISOString(),
+        };
+      });
   }
 
   /**
@@ -1155,7 +1313,9 @@ export class CandidateLetterDocumentsService {
       ? parseDocument(doc.document_type || 'OFFER_LETTER', historical.document_data)
       : ({ type: 'doc', content: [] } as DocNode);
 
+    assertEditable(doc.document_status);
     const result = await this.prisma.$transaction(async (tx) => {
+      const nextStatus = await this.statusAfterEdit(tx, tenantId, doc, actor.tenantMemberId);
       // 1. Create a brand new version snapshot
       await tx.rndtechnosoft_candidate_document_versions.create({
         data: {
@@ -1182,6 +1342,7 @@ export class CandidateLetterDocumentsService {
           rendered_body: historical.body,
           rendered_document: historical.document_data as object,
           version_number: newVersionNumber,
+          document_status: nextStatus,
           updated_by_tenant_member_id: actor.tenantMemberId,
           updated_at: new Date(),
         },
@@ -1957,9 +2118,11 @@ export class CandidateLetterDocumentsService {
         `Cannot send a document with status ${doc.document_status}. Please reopen or update the document first.`,
       );
     }
-    if (doc.document_status === 'IN_REVIEW') {
+    if (doc.document_status !== 'APPROVED' && !SENT_STATUSES.includes(doc.document_status)) {
       throw new BadRequestException(
-        'Document is currently in review. It must be approved before sending it to the candidate.',
+        doc.document_status === 'IN_REVIEW'
+          ? 'This letter is waiting for approval. It can be sent once it is approved.'
+          : 'Submit this letter for approval first. It can be sent once someone else approves it.',
       );
     }
 

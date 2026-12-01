@@ -2,6 +2,8 @@ import { WhatsAppModule } from '@/modules/crm/whatsapp/whatsapp.module';
 import { OnboardingWhatsAppService } from './onboarding-whatsapp.service';
 import { CandidateFormService } from './candidate-form.service';
 import { PublicCandidateFormController } from './public-candidate-form.controller';
+import { PublicCandidateTasksController } from './public-candidate-tasks.controller';
+import { InterviewTasksService } from './interview-tasks.service';
 import { Module } from '@nestjs/common';
 import { TenantsModule } from '@/modules/tenants/tenants.module';
 import { MailModule } from '@/modules/mail/mail.module';
@@ -31,6 +33,7 @@ import { OnboardingWorkflowsController } from './onboarding-workflows.controller
     PublicOffersController,
     PublicCandidateDocumentsController,
     PublicCandidateFormController,
+    PublicCandidateTasksController,
   ],
   providers: [
     CandidatesService,
@@ -39,6 +42,7 @@ import { OnboardingWorkflowsController } from './onboarding-workflows.controller
     CandidateDocumentsService,
     CandidateLetterDocumentsService,
     InterviewsService,
+    InterviewTasksService,
     OnboardingDashboardService,
     OnboardingMailerService,
     OffersService,

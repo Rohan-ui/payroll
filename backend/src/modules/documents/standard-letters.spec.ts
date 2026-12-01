@@ -37,6 +37,33 @@ describe('standard onboarding letters', () => {
     }
   });
 
+  it('keeps the emphasis of the source letters: **bold** and ***bold italic*** become marks, never literal asterisks', () => {
+    const loa = JSON.stringify(defaultDocument('APPOINTMENT_LETTER'));
+    const nda = JSON.stringify(defaultDocument('NDA'));
+    expect(loa + nda).not.toContain('**');
+    expect(loa).toContain('{"type":"placeholder","attrs":{"key":"designation"},"marks":[{"type":"bold"}]}');
+    expect(nda).toContain('{"type":"text","text":"a. Company Information:","marks":[{"type":"bold"},{"type":"italic"}]}');
+    // The NDA ends with the acknowledgement and the employee's name side by side.
+    expect(nda).toMatch(/"Accepted and Acknowledged".*"key":"candidate_name"/);
+  });
+
+  it('keeps the space after bold words in justified lines', async () => {
+    const xOfIn = async (textAlign: 'left' | 'justify') => {
+      const document = parseDocument('APPOINTMENT_LETTER', {
+        type: 'doc',
+        content: [{ type: 'paragraph', attrs: { textAlign }, content: [
+          { type: 'text', text: 'Senior Engineer', marks: [{ type: 'bold' }] },
+          { type: 'text', text: ' in the team, with a sentence long enough to wrap onto a second line so the first line is justified across the page.' },
+        ] }],
+      });
+      const pages = inspectPdf(await new DocumentPdfService().render({ companyName: 'Acme', reference: '', dateText: '', title: 'T', body: '', document }), A4_HEIGHT);
+      const item = pages[0].texts.find((t) => /^\s*in\b/.test(t.text));
+      return item?.x ?? NaN;
+    };
+    // Left-aligned text starts at the space; justified text starts after it (plus the stretch).
+    expect(await xOfIn('justify')).toBeGreaterThan((await xOfIn('left')) + 2);
+  });
+
   it('prints the appointment letter as a multi-page PDF with every value in place', async () => {
     const doc = fillDocument(parseDocument('APPOINTMENT_LETTER', defaultDocument('APPOINTMENT_LETTER')), {
       ...sampleValues('APPOINTMENT_LETTER'), candidate_name: 'Sahil Bhanushali', first_name: 'Sahil', notice_period: '2 months', probation_period: '6 months',

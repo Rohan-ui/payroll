@@ -1502,6 +1502,9 @@ model rndtechnosoft_tenant_member_roles {
 }
 
 model rndtechnosoft_tenant_members {
+  interview_task_templates_created rndtechnosoft_interview_task_templates[] @relation("interview_task_template_created_by")
+  candidate_tasks_sent             rndtechnosoft_candidate_tasks[]          @relation("candidate_task_sent_by")
+  candidate_tasks_reviewed         rndtechnosoft_candidate_tasks[]          @relation("candidate_task_reviewed_by")
   id                                                                                                                                              String                                      @id @db.Uuid
   tenant_id                                                                                                                                       String                                      @db.Uuid
   user_id                                                                                                                                         String                                      @db.Uuid
@@ -2697,6 +2700,7 @@ model rndtechnosoft_candidates {
   rndtechnosoft_candidate_experience      rndtechnosoft_candidate_experience[]
   rndtechnosoft_candidate_references      rndtechnosoft_candidate_references[]
   rndtechnosoft_candidate_languages       rndtechnosoft_candidate_languages[]
+  rndtechnosoft_candidate_tasks           rndtechnosoft_candidate_tasks[]
   created_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
   updated_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
 
@@ -5385,4 +5389,68 @@ model rndtechnosoft_employee_assets {
   @@unique([tenant_id, id], map: "uq_employee_assets_tenant_id")
   @@index([tenant_id, employee_id, return_status], map: "ix_employee_assets_employee")
   @@index([tenant_id, separation_id], map: "ix_employee_assets_separation")
+}
+
+/// A take-home task an interviewer can send a candidate: what to do, how long they get, and how they may answer.
+model rndtechnosoft_interview_task_templates {
+  id                          String    @id @db.Uuid
+  tenant_id                   String    @db.Uuid
+  task_title                  String    @db.VarChar(200)
+  instructions                String    @db.Text
+  duration_hours              Int
+  allows_file                 Boolean   @default(true)
+  allows_link                 Boolean   @default(true)
+  allows_text                 Boolean   @default(true)
+  template_status             String    @default("ACTIVE") @db.VarChar(16)
+  created_by_tenant_member_id String?   @db.Uuid
+  created_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+  updated_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+
+  created_by                    rndtechnosoft_tenant_members? @relation("interview_task_template_created_by", fields: [tenant_id, created_by_tenant_member_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_interview_task_templates_created_by")
+  rndtechnosoft_candidate_tasks rndtechnosoft_candidate_tasks[]
+
+  @@unique([tenant_id, id], map: "uq_interview_task_templates_tenant_id")
+  @@index([tenant_id, template_status], map: "ix_interview_task_templates_status")
+}
+
+/// A task sent to one candidate: a copy of the template's wording at sending, the deadline, their answer and its review.
+model rndtechnosoft_candidate_tasks {
+  id                           String    @id @db.Uuid
+  tenant_id                    String    @db.Uuid
+  candidate_id                 String    @db.Uuid
+  template_id                  String?   @db.Uuid
+  task_title                   String    @db.VarChar(200)
+  instructions                 String    @db.Text
+  allows_file                  Boolean
+  allows_link                  Boolean
+  allows_text                  Boolean
+  due_at                       DateTime  @db.Timestamptz(6)
+  task_status                  String    @default("SENT") @db.VarChar(16)
+  token_hash                   String?   @unique(map: "uq_candidate_tasks_token") @db.VarChar(64)
+  sent_at                      DateTime? @db.Timestamptz(6)
+  sent_by_tenant_member_id     String?   @db.Uuid
+  submitted_at                 DateTime? @db.Timestamptz(6)
+  submission_text              String?   @db.Text
+  submission_link              String?   @db.VarChar(1000)
+  file_storage_key             String?   @db.VarChar(500)
+  file_name                    String?   @db.VarChar(200)
+  file_content_type            String?   @db.VarChar(100)
+  file_size_bytes              Int?
+  file_sha256                  String?   @db.VarChar(64)
+  rating                       Int?      @db.SmallInt
+  review_notes                 String?   @db.Text
+  reviewed_by_tenant_member_id String?   @db.Uuid
+  reviewed_at                  DateTime? @db.Timestamptz(6)
+  cancel_reason                String?   @db.VarChar(500)
+  created_at                   DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+  updated_at                   DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+
+  rndtechnosoft_candidates               rndtechnosoft_candidates                @relation(fields: [tenant_id, candidate_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_candidate_tasks_candidate")
+  rndtechnosoft_interview_task_templates rndtechnosoft_interview_task_templates? @relation(fields: [tenant_id, template_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_candidate_tasks_template")
+  sent_by                                rndtechnosoft_tenant_members?           @relation("candidate_task_sent_by", fields: [tenant_id, sent_by_tenant_member_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_candidate_tasks_sent_by")
+  reviewed_by                            rndtechnosoft_tenant_members?           @relation("candidate_task_reviewed_by", fields: [tenant_id, reviewed_by_tenant_member_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_candidate_tasks_reviewed_by")
+
+  @@unique([tenant_id, id], map: "uq_candidate_tasks_tenant_id")
+  @@index([tenant_id, candidate_id], map: "ix_candidate_tasks_candidate")
+  @@index([tenant_id, task_status], map: "ix_candidate_tasks_status")
 }

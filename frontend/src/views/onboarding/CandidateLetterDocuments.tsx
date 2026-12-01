@@ -70,10 +70,11 @@ import { toLayout, useElementImages, useLetterheadImages } from '../documents/Le
 import { EmailTemplateEditorModal } from './EmailTemplateEditorModal';
 import { EmailTemplatesView } from '../documents/EmailTemplatesView';
 
+/** As on the server: drafted, submitted for approval, approved by someone else, then sent. */
 const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
-  DRAFT: ['IN_REVIEW', 'APPROVED', 'REJECTED', 'WITHDRAWN'],
+  DRAFT: ['IN_REVIEW', 'WITHDRAWN'],
   IN_REVIEW: ['DRAFT', 'APPROVED', 'REJECTED', 'WITHDRAWN'],
-  APPROVED: ['SENT', 'IN_REVIEW', 'REJECTED', 'WITHDRAWN'],
+  APPROVED: ['SENT', 'DRAFT', 'WITHDRAWN'],
   SENT: ['DELIVERED', 'VIEWED', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
   DELIVERED: ['VIEWED', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
   VIEWED: ['ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN'],
@@ -111,7 +112,7 @@ const STATUS_VARIANTS: Record<string, 'neutral' | 'success' | 'warning' | 'dange
 
 const STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Draft',
-  IN_REVIEW: 'In Review',
+  IN_REVIEW: 'Awaiting approval',
   APPROVED: 'Approved',
   SENT: 'Sent',
   DELIVERED: 'Delivered',
@@ -120,6 +121,28 @@ const STATUS_LABELS: Record<string, string> = {
   REJECTED: 'Rejected',
   EXPIRED: 'Expired',
   WITHDRAWN: 'Withdrawn',
+};
+
+const LETTER_STEPS = ['Draft', 'Approval', 'Approved', 'Sent'] as const;
+/** How far a letter has got: 0 draft, 1 awaiting approval, 2 approved, 3 sent; -1 when it was stopped. */
+const letterStepOf = (status: string) =>
+  status === 'DRAFT' ? 0 : status === 'IN_REVIEW' ? 1 : status === 'APPROVED' ? 2 : ['SENT', 'DELIVERED', 'VIEWED', 'ACCEPTED'].includes(status) ? 3 : -1;
+
+const LetterSteps: React.FC<{ status: string }> = ({ status }) => {
+  const at = letterStepOf(status);
+  if (at < 0) return null;
+  return (
+    <ol aria-label="Letter progress" className="mt-2 flex flex-wrap items-center gap-1 text-[11px]">
+      {LETTER_STEPS.map((label, i) => (
+        <li key={label} className="flex items-center gap-1">
+          {i > 0 && <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">→</span>}
+          <span aria-current={i === at ? 'step' : undefined} className={i < at || (i === at && at === 3) ? 'text-teal-700 dark:text-teal-300' : i === at ? 'font-semibold text-slate-900 dark:text-slate-100' : 'text-slate-400'}>
+            {i < at || (i === at && at === 3) ? '✓ ' : ''}{label}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
 };
 
 const EMAIL_STATUS_VARIANTS: Record<string, 'neutral' | 'success' | 'warning' | 'danger' | 'purple'> = {
@@ -337,6 +360,21 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
   const ids = useId();
   const { can } = useAuth();
   const canManage = can('onboarding.documents.manage');
+  // Letters are approved by the people who approve offers (and the server checks it is not the submitter).
+  const canApprove = can('onboarding.offers.approve');
+  const [movingLetterId, setMovingLetterId] = useState<string | null>(null);
+  const moveLetter = async (doc: CandidateLetterDocumentSummary, newStatus: string, done: string) => {
+    setMovingLetterId(doc.id);
+    try {
+      await onboardingApi.changeDocumentStatus(candidateId, doc.id, { newStatus });
+      toast.success(done);
+      loadDocuments();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The letter could not be updated.');
+    } finally {
+      setMovingLetterId(null);
+    }
+  };
   const canOverride = can('onboarding.candidates.override');
 
   // Documents list state
@@ -1166,6 +1204,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                         <span>•</span>
                         <span>Updated {formatDateTime(doc.updatedAt)} {doc.updatedByName ? `by ${doc.updatedByName}` : ''}</span>
                       </div>
+                      <LetterSteps status={doc.documentStatus} />
                     </div>
                   </div>
 
@@ -1193,15 +1232,38 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                       </button>
                     )}
 
-                    {canManage && (
+                    {canManage && doc.documentStatus === 'DRAFT' && (
+                      <button type="button" disabled={movingLetterId === doc.id} onClick={() => moveLetter(doc, 'IN_REVIEW', 'Submitted for approval')} className={primaryClass}>
+                        {movingLetterId === doc.id ? 'Submitting…' : 'Submit for approval'}
+                      </button>
+                    )}
+                    {canManage && ['REJECTED', 'WITHDRAWN', 'EXPIRED'].includes(doc.documentStatus) && (
+                      <button type="button" disabled={movingLetterId === doc.id} onClick={() => moveLetter(doc, 'DRAFT', 'Reopened as a draft')} className={actionClass}>
+                        Reopen as draft
+                      </button>
+                    )}
+                    {doc.documentStatus === 'IN_REVIEW' && canManage && canApprove && (
+                      <>
+                        <button type="button" disabled={movingLetterId === doc.id} onClick={() => moveLetter(doc, 'APPROVED', 'Letter approved')} className={primaryClass}>
+                          Approve
+                        </button>
+                        <button type="button" disabled={movingLetterId === doc.id} onClick={() => moveLetter(doc, 'DRAFT', 'Sent back to draft')} className={actionClass}>
+                          Send back
+                        </button>
+                      </>
+                    )}
+                    {doc.documentStatus === 'IN_REVIEW' && !(canManage && canApprove) && (
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Waiting for an approver</span>
+                    )}
+                    {canManage && letterStepOf(doc.documentStatus) >= 2 && (
                       <button
                         type="button"
                         onClick={() => openSendEmailModal(doc)}
-                        className={actionClass}
+                        className={doc.documentStatus === 'APPROVED' ? primaryClass : actionClass}
                         title="Email the letter to the candidate as a PDF"
                       >
                         <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Send by email</span>
+                        <span>{doc.documentStatus === 'APPROVED' ? 'Send to candidate' : 'Send again'}</span>
                       </button>
                     )}
 
@@ -1340,7 +1402,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                         View Email History
                       </button>
                     )}
-                    {!doc.emailStatus && canManage && (
+                    {!doc.emailStatus && canManage && doc.documentStatus === 'APPROVED' && (
                       <button
                         type="button"
                         onClick={() => openSendEmailModal(doc)}
