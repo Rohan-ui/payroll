@@ -16,6 +16,8 @@ type Actor = AuthenticatedTenantUser;
 
 export const EXIT_DOCUMENT_TYPES = ['EXPERIENCE_LETTER', 'RELIEVING_LETTER', 'FULL_AND_FINAL_STATEMENT'] as const;
 export type ExitDocumentType = (typeof EXIT_DOCUMENT_TYPES)[number];
+/** Template kinds an exit letter can be made from: its own kind, or a general offboarding letter. */
+const LETTER_TEMPLATE_KINDS = ['EXPERIENCE_LETTER', 'RELIEVING_LETTER', 'OFFBOARDING_LETTER'] as const;
 const LABELS: Record<ExitDocumentType, string> = { EXPERIENCE_LETTER: 'Experience letter', RELIEVING_LETTER: 'Relieving letter', FULL_AND_FINAL_STATEMENT: 'Full and final statement' };
 const SEPARATION_WORDS: Record<string, string> = { RESIGNATION: 'resignation', TERMINATION: 'termination', RETIREMENT: 'retirement', CONTRACT_END: 'contract completion' };
 const TOKEN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
@@ -47,7 +49,8 @@ export class ExitDocumentsService {
         orderBy: { created_at: 'asc' },
       }),
       this.prisma.rndtechnosoft_document_templates.findMany({
-        where: { tenant_id: tenantId, is_archived: false, template_kind: { in: ['EXPERIENCE_LETTER', 'RELIEVING_LETTER'] } },
+        // Only templates with approved wording can be used; drafts in Settings are not offered.
+        where: { tenant_id: tenantId, is_archived: false, template_kind: { in: [...LETTER_TEMPLATE_KINDS] }, rndtechnosoft_document_template_versions: { some: { version_status: 'APPROVED' } } },
         orderBy: { template_name: 'asc' }, select: { id: true, template_name: true, template_kind: true },
       }),
     ]);
@@ -59,7 +62,7 @@ export class ExitDocumentsService {
         generatedBy: names.get(r.updated_by_tenant_member_id ?? r.created_by_tenant_member_id ?? '') ?? null, generatedAt: r.updated_at.toISOString(),
         missing: missingKeys(r.rendered_document as unknown as DocNode | null),
       })),
-      templates: templates.map((t) => ({ id: t.id, name: t.template_name, kind: t.template_kind })),
+      templates: templates.map((t) => ({ id: t.id, name: t.template_name, kind: t.template_kind, usableFor: t.template_kind === 'OFFBOARDING_LETTER' ? ['EXPERIENCE_LETTER', 'RELIEVING_LETTER'] : [t.template_kind] })),
       types: EXIT_DOCUMENT_TYPES.map((type) => ({ type, label: LABELS[type] })),
     };
   }
@@ -185,16 +188,20 @@ export class ExitDocumentsService {
   // ── Content ─────────────────────────────────────────────────
 
   private async letter(tenantId: string, kind: 'EXPERIENCE_LETTER' | 'RELIEVING_LETTER', templateId?: string) {
+    // A chosen template may be this letter's kind or a general offboarding letter; with none chosen, the newest approved one of this kind.
     const template = await this.prisma.rndtechnosoft_document_templates.findFirst({
-      where: { tenant_id: tenantId, template_kind: kind, is_archived: false, ...(templateId ? { id: templateId } : {}) },
+      where: templateId
+        ? { tenant_id: tenantId, id: templateId, is_archived: false, template_kind: { in: [kind, 'OFFBOARDING_LETTER'] } }
+        : { tenant_id: tenantId, template_kind: kind, is_archived: false, rndtechnosoft_document_template_versions: { some: { version_status: 'APPROVED' } } },
       orderBy: { updated_at: 'desc' },
-      include: { rndtechnosoft_document_template_versions: { orderBy: { version_number: 'desc' }, take: 1 } },
+      include: { rndtechnosoft_document_template_versions: { where: { version_status: 'APPROVED' }, orderBy: { version_number: 'desc' }, take: 1 } },
     });
     if (templateId && !template) throw new NotFoundException('That template was not found, or is not a template for this letter.');
     const version = template?.rndtechnosoft_document_template_versions[0];
+    if (templateId && !version) throw new BadRequestException('That template has no approved wording yet. Approve it in Settings → Documents & letterheads first.');
     if (template && version?.body_document) {
       return {
-        document: parseDocument(kind, version.body_document), templateId: template.id, templateVersionId: version.id, letterheadId: version.letterhead_id,
+        document: parseDocument(template.template_kind, version.body_document), templateId: template.id, templateVersionId: version.id, letterheadId: version.letterhead_id,
         layout: { page_size: version.page_size, margin_top_mm: version.margin_top_mm, margin_right_mm: version.margin_right_mm, margin_bottom_mm: version.margin_bottom_mm, margin_left_mm: version.margin_left_mm, show_page_numbers: version.show_page_numbers },
       };
     }

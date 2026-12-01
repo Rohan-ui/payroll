@@ -142,6 +142,8 @@ describe('Full and final settlement', () => {
       const docIds = (await prisma.rndtechnosoft_candidate_documents.findMany({ where: exitDocs, select: { id: true } })).map((d) => d.id);
       await prisma.rndtechnosoft_candidate_document_versions.deleteMany({ where: { document_id: { in: docIds } } });
       await prisma.rndtechnosoft_candidate_documents.deleteMany({ where: exitDocs });
+      await prisma.rndtechnosoft_document_template_versions.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_document_templates.deleteMany({ where: scope });
       await prisma.rndtechnosoft_final_settlement_lines.deleteMany({ where: scope });
       await prisma.rndtechnosoft_final_settlements.updateMany({ where: scope, data: { revised_from_settlement_id: null } });
       await prisma.rndtechnosoft_final_settlements.deleteMany({ where: scope });
@@ -318,6 +320,28 @@ describe('Full and final settlement', () => {
 
       // Letters are issued only once the exit is complete.
       expect((await call('post', `/offboarding/separations/${ids.exit}/documents/${letter.id}/issue`, 'Owner')).status).toBe(400);
+    });
+
+    it('makes a letter from an approved offboarding letter template added in Settings, never from a draft', async () => {
+      const templateId = randomUUID();
+      const words = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+      await prisma.rndtechnosoft_document_templates.create({
+        data: {
+          id: templateId, tenant_id: A, template_name: 'Company exit letter', template_kind: 'OFFBOARDING_LETTER',
+          rndtechnosoft_document_template_versions: { create: { id: randomUUID(), version_number: 1, version_status: 'DRAFT', title: 'Exit', body: 'Draft wording', body_document: words('Draft wording for {{employee_name}}.') } },
+        },
+      });
+      expect((await docs()).templates.map((t: { id: string }) => t.id)).not.toContain(templateId);
+      const withTemplate = (documentType: string) => call('post', `/offboarding/separations/${ids.exit}/documents`, 'Owner', { documentType, templateId });
+      expect((await withTemplate('EXPERIENCE_LETTER')).status).toBe(400);
+
+      await prisma.rndtechnosoft_document_template_versions.updateMany({ where: { tenant_id: A, template_id: templateId }, data: { version_status: 'APPROVED', approved_at: new Date(), body_document: words('Company exit letter for {{employee_name}}.') } });
+      const listed = (await docs()).templates.find((t: { id: string }) => t.id === templateId);
+      expect(listed.usableFor).toEqual(['EXPERIENCE_LETTER', 'RELIEVING_LETTER']);
+      const made = doc((await withTemplate('EXPERIENCE_LETTER')).body.data, 'EXPERIENCE_LETTER');
+      const row = await prisma.rndtechnosoft_candidate_documents.findUniqueOrThrow({ where: { id: made.id } });
+      expect(row.rendered_body).toContain('Company exit letter for');
+      expect(row.template_id).toBe(templateId);
     });
 
     it('makes the settlement statement from the approved settlement, and serves it only through the session', async () => {

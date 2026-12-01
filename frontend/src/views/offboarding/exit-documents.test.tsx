@@ -32,7 +32,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'POST' && path.endsWith('/documents')) documents = [experience({ version: 1 })];
-    return json({ success: true, data: { documents, templates: [{ id: 't1', name: 'Formal experience letter', kind: 'EXPERIENCE_LETTER' }], types: TYPES } });
+    return json({ success: true, data: { documents, templates: [{ id: 't1', name: 'Formal experience letter', kind: 'EXPERIENCE_LETTER', usableFor: ['EXPERIENCE_LETTER'] }, { id: 't2', name: 'Company exit letter', kind: 'OFFBOARDING_LETTER', usableFor: ['EXPERIENCE_LETTER', 'RELIEVING_LETTER'] }], types: TYPES } });
   }));
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -60,6 +60,20 @@ describe('exit documents', () => {
     await click(buttons(/^Generate$/)[0]);
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/offboarding/separations/s1/documents', body: { documentType: 'EXPERIENCE_LETTER', templateId: 't1' } });
     expect(container.textContent).toContain('Version 1');
+  });
+
+  it('offers offboarding letter templates for every exit letter, and points to Settings', async () => {
+    granted = new Set(['offboarding.view', 'offboarding.documents.manage']);
+    await render();
+    const options = (type: string) => [...(document.getElementById(`exit-doc-template-${type}`) as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(options('EXPERIENCE_LETTER')).toEqual(['Newest experience letter template', 'Formal experience letter', 'Company exit letter']);
+    expect(options('RELIEVING_LETTER')).toEqual(['Standard wording', 'Company exit letter']);
+    expect(document.getElementById('exit-doc-template-FULL_AND_FINAL_STATEMENT')).toBeNull();
+    expect(container.textContent).toContain('Settings → Documents & letterheads');
+    const select = document.getElementById('exit-doc-template-RELIEVING_LETTER') as HTMLSelectElement;
+    await act(async () => { select.value = 't2'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    await click(buttons(/^Generate$/)[1]);
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ documentType: 'RELIEVING_LETTER', templateId: 't2' });
   });
 
   it('says what the records lack and holds back issuing until it is fixed', async () => {
