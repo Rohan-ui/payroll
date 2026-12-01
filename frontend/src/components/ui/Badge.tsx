@@ -26,14 +26,15 @@ export const Badge: React.FC<BadgeProps> = ({
   };
 
   const sizes = {
-    sm: 'text-[10px] px-2 py-0.5',
+    sm: 'text-[11px] px-2 py-0.5',
     md: 'text-xs px-2.5 py-0.5',
   };
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 font-semibold rounded-full',
+        // A status reads as one chip: it never breaks onto two lines.
+        'inline-flex items-center gap-1 whitespace-nowrap font-semibold rounded-full',
         variants[variant],
         sizes[size],
         className,

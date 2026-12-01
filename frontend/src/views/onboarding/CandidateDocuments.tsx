@@ -312,11 +312,8 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
                     <li key={request.id} className="rounded-xl border border-slate-200 p-4 dark:border-[#2B293E]">
                       <RequestHeader label={request.label} isRequired={request.isRequired}
                         badge={<Badge variant={STATE_VARIANT[request.state]} size="sm">{DOCUMENT_STATE_LABELS[request.state]}</Badge>} />
-                      {shown ? (
-                        <FileLine file={shown} uploader={shown.uploadedBy ?? 'a former member'} />
-                      ) : (
-                        <p className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-2.5 text-xs text-slate-500 dark:border-[#2B293E] dark:text-slate-400">Nothing uploaded yet.</p>
-                      )}
+                      {/* Nothing uploaded: the "Not uploaded" badge already says so. */}
+                      {shown && <FileLine file={shown} uploader={shown.uploadedBy ?? 'a former member'} />}
                       {shown?.reviewStatus === 'VERIFIED' && shown.reviewedBy && shown.reviewedAt && (
                         <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">
                           Verified by {shown.reviewedBy} on {formatDateTime(shown.reviewedAt)}
@@ -455,6 +452,22 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
                           {DOCUMENT_STATE_LABELS[request.state]}
                         </Badge>
 
+                        {canManage && request.files.length === 0 && (
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() =>
+                              act(`remove-req-${request.id}`, async () =>
+                                changed(await onboardingApi.removeDocumentRequest(candidateId, request.id), `${request.label} removed from the list`),
+                              )
+                            }
+                            className={actionClass}
+                            aria-label={`Remove ${request.label} from the list`}
+                          >
+                            Remove from the list
+                          </button>
+                        )}
+
                         {/* Document-level verification buttons */}
                         {canVerifyWhole && (
                           <button
@@ -489,9 +502,6 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
                     {/* Slotted Breakdown (e.g. Aadhaar Front/Back) */}
                     {isSlotted && request.slotsStatus && (
                       <div className="space-y-2">
-                        <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                          Parts uploaded ({request.slotsStatus.filter((s) => s.isUploaded).length} of {request.slots?.length ?? 2})
-                        </p>
                         <div className="grid gap-2 sm:grid-cols-2">
                           {request.slotsStatus.map((slot) => {
                             const file = slot.file;
@@ -748,9 +758,7 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
                               ))}
                             </ul>
                           </div>
-                        ) : (
-                          <p className="text-xs text-slate-500 italic py-1">Nothing uploaded yet.</p>
-                        )}
+                        ) : null}
 
                         {canManage && activeFiles.length < maxFiles && (
                           <div className="pt-1 flex items-center gap-2">
@@ -809,24 +817,6 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
                           ))}
                         </ul>
                       </details>
-                    )}
-
-                    {canManage && request.files.length === 0 && (
-                      <div className="flex justify-end pt-1">
-                        <button
-                          type="button"
-                          disabled={busy !== null}
-                          onClick={() =>
-                            act(`remove-req-${request.id}`, async () =>
-                              changed(await onboardingApi.removeDocumentRequest(candidateId, request.id), `${request.label} removed from the list`),
-                            )
-                          }
-                          className={actionClass}
-                          aria-label={`Remove ${request.label} from the list`}
-                        >
-                          Remove from the list
-                        </button>
-                      </div>
                     )}
 
                     {rowError?.id === request.id && (

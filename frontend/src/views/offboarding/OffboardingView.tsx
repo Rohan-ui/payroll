@@ -1,3 +1,4 @@
+import { PageHeader } from '../../components/ui/PageHeader';
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { MyExitTab } from './MyExitTab';
@@ -27,12 +28,25 @@ export const OffboardingView: React.FC = () => {
   if (!tab) return <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 dark:border-[#2B293E] dark:bg-[#181724]">You don’t have access to offboarding. Ask an administrator for an offboarding permission.</p>;
   if (tabs.length === 1) return tab === 'mine' ? <MyExitTab /> : tab === 'team' ? <TeamExitsTab /> : tab === 'checklist' ? <MyChecklistTab /> : <ExitsTab />;
 
+  // Arrow keys, Home and End move between tabs, as on Onboarding.
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const index = tabs.findIndex((t) => t.id === tab);
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : step ? (index + step + tabs.length) % tabs.length : -1;
+    if (target < 0) return;
+    event.preventDefault();
+    setChosen(tabs[target].id);
+    document.getElementById(`offboarding-tab-${tabs[target].id}`)?.focus();
+  };
+
   return (
-    <div className="space-y-4">
-      <div role="tablist" aria-label="Offboarding" className="inline-flex max-w-full overflow-x-auto rounded-lg bg-slate-100 p-1 dark:bg-white/5">
+    <div className="space-y-5">
+      <PageHeader title="Offboarding" description="Resignations and exits, from notice to the final settlement and exit letters." />
+      <div role="tablist" aria-label="Offboarding" className="flex gap-1 border-b border-slate-200 dark:border-[#2B293E] overflow-x-auto">
         {tabs.map((t) => (
-          <button key={t.id} type="button" role="tab" id={`offboarding-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="offboarding-panel" onClick={() => setChosen(t.id)}
-            className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${tab === t.id ? 'bg-white text-slate-900 shadow-sm dark:bg-[#181724] dark:text-slate-100' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'}`}>
+          <button key={t.id} type="button" role="tab" id={`offboarding-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="offboarding-panel"
+            tabIndex={tab === t.id ? 0 : -1} onClick={() => setChosen(t.id)} onKeyDown={onTabKeyDown}
+            className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px whitespace-nowrap rounded-t-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${tab === t.id ? 'border-teal-500 text-teal-700 dark:text-teal-300' : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}>
             {t.label}
           </button>
         ))}

@@ -146,6 +146,9 @@ describe('Offers and Onboarding Documents Integration Spec', () => {
     expect(docs.items.length).toBeGreaterThan(0);
     expect(docs.statusCounts).toBeDefined();
     expect(docs.typeCounts).toBeDefined();
+    const perType = Object.entries(docs.typeCounts).filter(([k]) => k !== 'ALL').reduce((sum, [, n]) => sum + n, 0);
+    expect(docs.typeCounts.ALL).toBe(perType);
+    expect(docs.typeCounts.ALL).toBeGreaterThan(0);
 
     // Check that Harshit's NDA and appointment letters are present in Central Documents
     const harshitDocs = docs.items.filter((d) => d.candidate?.id === harshitCandidateId);

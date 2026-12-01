@@ -36,7 +36,7 @@ export const OffboardingReportsTab: React.FC = () => {
   return (
     <div className="space-y-4" aria-busy={loading}>
       <section className={`${cardClass} p-4`} aria-label="Filters">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-8">
           <div>
             <label htmlFor={`${id}-from`} className={labelClass}>Last day from</label>
             <input id={`${id}-from`} type="date" className={fieldClass} value={filters.from ?? report?.range.from ?? ''} onChange={(e) => set({ from: e.target.value || undefined })} />

@@ -32,6 +32,7 @@ const VALID_VIEWS: AppView[] = [
   'attendance',
   'clock-in',
   'onboarding',
+  'offboarding',
   'performance',
   'payslips',
   'bookkeeping',
@@ -46,7 +47,7 @@ const VALID_VIEWS: AppView[] = [
 /** The CRM opens on Sales Pipelines unless a deep link (?tab=…) names another tab. */
 const DEFAULT_CRM_TAB: CrmTab = 'pipeline';
 
-const parseUrlState = (): { view: AppView; crmTab: CrmTab } => {
+export const parseUrlState = (): { view: AppView; crmTab: CrmTab } => {
   try {
     const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
     const params = new URLSearchParams(window.location.search);
@@ -68,7 +69,13 @@ const parseUrlState = (): { view: AppView; crmTab: CrmTab } => {
       return { view: 'crm', crmTab };
     }
 
-    // 3. If tabParam is an organization tab
+    // 3. A known page path wins over ?tab=, so /onboarding?tab=documents stays on Onboarding
+    //    rather than opening the Settings tab of the same name.
+    if (rawPath && rawPath !== 'organization' && VALID_VIEWS.includes(rawPath as AppView)) {
+      return { view: rawPath as AppView, crmTab };
+    }
+
+    // 3b. If tabParam is an organization tab
     if (['organization', 'users', 'roles', 'modules', 'documents', 'employment-types', 'org-structure', 'task-templates', 'integrations', 'industries'].includes(tabParam)) {
       return { view: 'organization', crmTab };
     }
