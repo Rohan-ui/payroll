@@ -17,6 +17,7 @@ import {
 import { Badge } from '../../components/ui/Badge';
 import { Dialog } from '../../components/ui/Dialog';
 import { PdfViewer } from '../../components/ui/PdfViewer';
+import { PdfPages } from '../../components/ui/PdfPages';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from '../../lib/toast';
 import {
@@ -363,10 +364,10 @@ export const OfferDetailView: React.FC<Props> = ({ offerId, meta, onBack, onEdit
                 Preview PDF
               </button>
             </div>
-            <h3 className="mt-4 font-bold text-slate-900 dark:text-slate-100">{offer.letter.title}</h3>
-            <p className="mt-2 text-sm whitespace-pre-wrap break-words text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
-              {offer.letter.body}
-            </p>
+            {/* The letter as the candidate gets it (layout, letterhead and pay table), not its plain text. */}
+            <div className="mt-4 rounded-xl bg-slate-100 p-3 sm:p-4 dark:bg-[#12111C]">
+              <PdfPages key={`${offer.id}-${offer.status}-${offer.submissionNumber}`} label={`Offer ${offer.offerCode} letter`} load={() => onboardingApi.offerPdf(offer.id)} />
+            </div>
           </section>
 
           {/* Offer Lifecycle & Candidate Timeline Events */}
@@ -834,7 +835,7 @@ const ChangeStatusDialog: React.FC<{
 
   return (
     <Dialog
-      title={`Change Status for ${offer.offerCode}`}
+      title={`Change the status of offer ${offer.offerCode}`}
       description={`Current lifecycle status: ${OFFER_STATUS_LABELS[offer.status] || offer.status}`}
       onClose={onClose}
       size="sm"
@@ -926,7 +927,7 @@ const VersionsModal: React.FC<{
 }> = ({ candidateId, documentId, versions, onClose }) => {
   return (
     <Dialog
-      title="Offer Letter Version History"
+      title="Offer letter versions"
       description="Inspect version snapshots and download historical copies."
       onClose={onClose}
       size="md"
@@ -984,7 +985,7 @@ const EmailsModal: React.FC<{
 }> = ({ emails, onClose }) => {
   return (
     <Dialog
-      title="Offer Letter Email History"
+      title="Offer letter emails"
       description="Record of email deliveries for this offer letter."
       onClose={onClose}
       size="md"
@@ -1006,7 +1007,7 @@ const EmailsModal: React.FC<{
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-xs text-slate-900 dark:text-slate-100">{e.toEmail}</span>
                 <span
-                  className={`px-2 py-0.5 text-[10px] font-bold rounded ${
+                  className={`px-2 py-0.5 text-[11px] font-bold rounded ${
                     e.deliveryStatus === 'SENT' || e.deliveryStatus === 'DELIVERED'
                       ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200'
                       : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'

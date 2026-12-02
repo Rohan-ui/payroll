@@ -302,7 +302,7 @@ export const EmailTemplateEditorModal: React.FC<Props> = ({
   return (
     <>
       <Dialog
-        title="Edit Reusable Email Template"
+        title="Edit email template"
         description="Changes made here are permanently stored in the workspace database and reused for all future emails using this template."
         onClose={handleAttemptClose}
         size="xl"
@@ -662,7 +662,7 @@ export const EmailTemplateEditorModal: React.FC<Props> = ({
       {/* Discard confirmation dialog */}
       {showDiscardConfirm && (
         <Dialog
-          title="Discard Template Edits?"
+          title="Discard your template changes?"
           description="You have unsaved changes to this email template that will be lost."
           onClose={() => setShowDiscardConfirm(false)}
           size="sm"

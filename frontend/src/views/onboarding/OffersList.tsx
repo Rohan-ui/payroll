@@ -121,7 +121,7 @@ export const OffersList: React.FC<Props> = ({
   return (
     <div className="space-y-4">
       {/* Status Filter Tabs with Live Accurate Counts */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-[#2B293E]">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-[#2B293E] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {ALL_STATUS_KEYS.map((s) => {
           const isActive = status === s;
           const label = s === 'ALL' ? 'All Offers' : OFFER_STATUS_LABELS[s];
@@ -142,7 +142,7 @@ export const OffersList: React.FC<Props> = ({
             >
               <span>{label}</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${
                   isActive
                     ? 'bg-teal-600 text-white'
                     : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
@@ -288,7 +288,7 @@ export const OffersList: React.FC<Props> = ({
             <thead className="bg-slate-50 dark:bg-[#1E1D2D] text-xs uppercase tracking-wide text-slate-500 border-b border-slate-200 dark:border-[#2B293E]">
               <tr>
                 <th scope="col" className="px-4 py-3 font-semibold">Offer</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Candidate</th>
+                <th scope="col" className="px-4 py-3 font-semibold hidden sm:table-cell">Candidate</th>
                 <th scope="col" className="px-4 py-3 font-semibold hidden md:table-cell">Dept & Role</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Status</th>
                 <th scope="col" className="px-4 py-3 font-semibold hidden lg:table-cell">Associated Letter</th>
@@ -311,9 +311,11 @@ export const OffersList: React.FC<Props> = ({
                     <span className="block text-xs text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
                       {row.jobTitle}
                     </span>
+                    {/* Phones hide the candidate column, so the name shows here. */}
+                    <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 sm:hidden">{row.candidate.name}</span>
                   </td>
 
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 hidden sm:table-cell">
                     {onOpenCandidate ? (
                       <button
                         type="button"
@@ -353,7 +355,7 @@ export const OffersList: React.FC<Props> = ({
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-slate-200 dark:border-[#2B293E] bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-300">
                         <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
                         <span className="font-mono text-[11px]">v{row.document.version}</span>
-                        <span className="text-[10px] text-slate-500 uppercase">· {row.document.status}</span>
+                        <span className="text-[11px] text-slate-500 uppercase">· {row.document.status}</span>
                       </span>
                     ) : (
                       <span className="text-slate-400 text-xs">—</span>
@@ -381,7 +383,7 @@ export const OffersList: React.FC<Props> = ({
                           })
                         }
                         title="Quick preview offer letter"
-                        className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
+                        className="hidden sm:inline-flex p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
                       >
                         <Eye className="w-4 h-4" aria-hidden="true" />
                         <span className="sr-only">Preview {row.offerCode}</span>

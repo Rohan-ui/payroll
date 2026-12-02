@@ -179,7 +179,8 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
 
   const section = (body: React.ReactNode, actions?: React.ReactNode) => (
     <section aria-labelledby={`${ids}-documents`} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-[#2B293E] dark:bg-[#181724]">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      {/* Title, then the actions on one row beneath it, so they never stack in a narrow column. */}
+      <div className="flex flex-col gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-500/10 text-teal-700 dark:text-teal-300" aria-hidden="true">
             <FolderOpen className="h-4 w-4" />
@@ -308,24 +309,8 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
 
                 // Single File Mode (PAN Card, single upload documents)
                 if (isSingleFile) {
-                  return (
-                    <li key={request.id} className="rounded-xl border border-slate-200 p-4 dark:border-[#2B293E]">
-                      <RequestHeader label={request.label} isRequired={request.isRequired}
-                        badge={<Badge variant={STATE_VARIANT[request.state]} size="sm">{DOCUMENT_STATE_LABELS[request.state]}</Badge>} />
-                      {/* Nothing uploaded: the "Not uploaded" badge already says so. */}
-                      {shown && <FileLine file={shown} uploader={shown.uploadedBy ?? 'a former member'} />}
-                      {shown?.reviewStatus === 'VERIFIED' && shown.reviewedBy && shown.reviewedAt && (
-                        <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">
-                          Verified by {shown.reviewedBy} on {formatDateTime(shown.reviewedAt)}
-                        </p>
-                      )}
-                      {request.state === 'REJECTED' && latest?.rejectionReason && (
-                        <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
-                          <span className="font-semibold">Rejected{latest.reviewedBy ? ` by ${latest.reviewedBy}` : ''}:</span> {latest.rejectionReason}
-                        </p>
-                      )}
-
-                      <div className="mt-3 flex flex-wrap justify-end gap-2">
+                  const fileActions = (
+                    <>
                         {shown && (
                           <button
                             type="button"
@@ -387,7 +372,32 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
                             Remove
                           </button>
                         )}
-                      </div>
+                    </>
+                  );
+                  return (
+                    <li key={request.id} className="rounded-xl border border-slate-200 p-4 dark:border-[#2B293E]">
+                      <RequestHeader label={request.label} isRequired={request.isRequired}
+                        badge={
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={STATE_VARIANT[request.state]} size="sm">{DOCUMENT_STATE_LABELS[request.state]}</Badge>
+                            {/* Nothing uploaded yet: the actions sit beside the status instead of on a row of their own. */}
+                            {!shown && fileActions}
+                          </div>
+                        } />
+                      {/* Nothing uploaded: the "Not uploaded" badge already says so. */}
+                      {shown && <FileLine file={shown} uploader={shown.uploadedBy ?? 'a former member'} />}
+                      {shown?.reviewStatus === 'VERIFIED' && shown.reviewedBy && shown.reviewedAt && (
+                        <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">
+                          Verified by {shown.reviewedBy} on {formatDateTime(shown.reviewedAt)}
+                        </p>
+                      )}
+                      {request.state === 'REJECTED' && latest?.rejectionReason && (
+                        <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                          <span className="font-semibold">Rejected{latest.reviewedBy ? ` by ${latest.reviewedBy}` : ''}:</span> {latest.rejectionReason}
+                        </p>
+                      )}
+
+                      {shown && <div className="mt-3 flex flex-wrap justify-end gap-2">{fileActions}</div>}
                       {rowError?.id === request.id && (
                         <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">
                           {rowError.text}
@@ -830,10 +840,10 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
             </ul>
           )}
         </>,
-        <div className="flex flex-wrap gap-2">
-          {canManage && documents.canSendLink && hasRequests && (
-            <button type="button" onClick={() => setOpen({ kind: 'link' })} className={actionClass}>
-              {link.sentAt ? 'Send a new upload link' : 'Send upload link'}
+        <div className="flex flex-wrap items-center gap-2 sm:pl-12">
+          {canManage && (
+            <button type="button" onClick={() => setOpen({ kind: 'request' })} className={primaryClass}>
+              Ask for documents
             </button>
           )}
           {canManage && (
@@ -842,9 +852,9 @@ export const CandidateDocuments: React.FC<Props> = ({ candidateId, candidateName
               {applying ? 'Applying…' : JOINING_STATUSES.includes(documents.candidateStatus) ? 'Apply joining checklist' : 'Apply application checklist'}
             </button>
           )}
-          {canManage && (
-            <button type="button" onClick={() => setOpen({ kind: 'request' })} className={primaryClass}>
-              Ask for documents
+          {canManage && documents.canSendLink && hasRequests && (
+            <button type="button" onClick={() => setOpen({ kind: 'link' })} className={actionClass}>
+              {link.sentAt ? 'Send a new upload link' : 'Send upload link'}
             </button>
           )}
         </div>,
@@ -1004,6 +1014,9 @@ const RequestDocumentsDialog: React.FC<{
   const ids = useId();
   const taken = new Set(documents.requests.map((r) => r.label.toLowerCase()));
   const choices = documents.types.filter((t) => t.type !== 'OTHER');
+  // Only what can still be asked is a choice; what is already asked for is listed once, not as greyed boxes.
+  const open = choices.filter((c) => !taken.has(c.label.toLowerCase()));
+  const asked = choices.filter((c) => taken.has(c.label.toLowerCase()));
   const [chosen, setChosen] = useState<Record<string, { ask: boolean; required: boolean }>>({});
   const [other, setOther] = useState({ label: '', required: true });
   const [error, setError] = useState<string | null>(null);
@@ -1043,7 +1056,7 @@ const RequestDocumentsDialog: React.FC<{
           <button type="button" onClick={onClose} className={actionClass}>
             Cancel
           </button>
-          <button type="button" onClick={submit} disabled={saving} className={primaryClass}>
+          <button type="button" onClick={submit} disabled={saving || (!open.some((c) => chosen[c.type]?.ask) && !other.label.trim())} className={primaryClass}>
             {saving ? 'Saving…' : 'Ask for these'}
           </button>
         </>
@@ -1052,9 +1065,11 @@ const RequestDocumentsDialog: React.FC<{
       {error && <p role="alert" className="mb-3 p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-800">{error}</p>}
       <fieldset>
         <legend className={labelClass}>Documents</legend>
+        {open.length === 0 && (
+          <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">Every document type is already asked for. Name another document below if you need one more.</p>
+        )}
         <ul className="divide-y divide-slate-100 dark:divide-[#2B293E]">
-          {choices.map((c) => {
-            const already = taken.has(c.label.toLowerCase());
+          {open.map((c) => {
             const state = chosen[c.type] ?? { ask: false, required: c.isRequired ?? true };
             const slotDesc = c.slots?.length ? ` (${c.slots.join(' + ')})` : c.maxFiles && c.maxFiles > 1 ? ` (${c.minFiles ?? 1}–${c.maxFiles} files)` : '';
 
@@ -1063,17 +1078,15 @@ const RequestDocumentsDialog: React.FC<{
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    disabled={already}
-                    checked={already || state.ask}
+                    checked={state.ask}
                     onChange={(e) => setChosen({ ...chosen, [c.type]: { ...state, ask: e.target.checked } })}
                   />
-                  <span className={already ? 'text-slate-400' : ''}>
+                  <span>
                     {c.label}
                     <span className="text-xs text-slate-500 font-normal">{slotDesc}</span>
-                    {already ? ' (already asked for)' : ''}
                   </span>
                 </label>
-                {state.ask && !already && (
+                {state.ask && (
                   <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
                     <input
                       type="checkbox"
@@ -1087,8 +1100,13 @@ const RequestDocumentsDialog: React.FC<{
             );
           })}
         </ul>
+        {asked.length > 0 && (
+          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-semibold text-slate-600 dark:text-slate-300">Already asked for:</span> {asked.map((c) => c.label).join(', ')}
+          </p>
+        )}
       </fieldset>
-      <div className="mt-3">
+      <div className="mt-4">
         <label htmlFor={`${ids}-other`} className={labelClass}>
           Another document (optional)
         </label>

@@ -300,7 +300,7 @@ export const ConvertToEmployeeModal: React.FC<Props> = ({
 
   return (
     <Dialog
-      title={`Convert Candidate to Employee`}
+      title={`Convert the candidate to an employee`}
       description={`Create official HRMS employee record for ${candidateName} and configure COSEC biometric attendance mapping.`}
       onClose={onClose}
       size="xl"

@@ -83,6 +83,8 @@ export const VALID_STATUS_TRANSITIONS: Record<string, string[]> = {
 /** Statuses a letter reaches once it has gone to the candidate. */
 const SENT_STATUSES = ['SENT', 'DELIVERED', 'VIEWED', 'ACCEPTED'];
 /** Statuses whose approval (or pending review) an edit cancels. */
+/** Template kinds made from an employee's or a client's records, never offered as a candidate's letter. */
+const NOT_CANDIDATE_LETTERS = ['QUOTATION', 'APPRAISAL_LETTER', 'SALARY_REVISION', 'OFFBOARDING_LETTER', 'EXPERIENCE_LETTER', 'RELIEVING_LETTER'] as const;
 const APPROVAL_VOIDED_BY_EDIT = ['IN_REVIEW', 'APPROVED'];
 /** Who may approve a letter: the same people who approve offers. */
 const LETTER_APPROVE_PERMISSION = 'onboarding.offers.approve';
@@ -130,8 +132,9 @@ export class CandidateLetterDocumentsService {
    */
   async listAvailableTemplates(tenantId: string) {
     const rows = await this.prisma.rndtechnosoft_document_templates.findMany({
-      // Letters to candidates only: quotations belong to CRM and appraisal letters to performance, and neither fills from a candidate.
-      where: { tenant_id: tenantId, is_archived: false, template_kind: { notIn: ['QUOTATION', 'APPRAISAL_LETTER'] } },
+      // Letters to candidates only: quotations belong to CRM, appraisal and salary letters to employees, and exit
+      // letters to offboarding; none of them fills from a candidate.
+      where: { tenant_id: tenantId, is_archived: false, template_kind: { notIn: [...NOT_CANDIDATE_LETTERS] } },
       orderBy: [{ template_kind: 'asc' }, { template_name: 'asc' }],
       take: 200,
       include: {
@@ -411,6 +414,9 @@ export class CandidateLetterDocumentsService {
     });
 
     if (!tpl) throw new NotFoundException('Document template not found.');
+    if ((NOT_CANDIDATE_LETTERS as readonly string[]).includes(tpl.template_kind)) {
+      throw new BadRequestException('That template is for employees, not candidates. Choose a candidate letter template.');
+    }
     const version = tpl.rndtechnosoft_document_template_versions[0];
     if (!version) {
       throw new BadRequestException('This template has no approved wording yet. Approve it in Settings → Documents & letterheads → Document templates first.');

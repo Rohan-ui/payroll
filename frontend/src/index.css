@@ -200,6 +200,22 @@ body.public-page {
   scrollbar-width: thin;
   scrollbar-color: #96E5DD transparent;
 }
+/* A row of tabs scrolls sideways by swipe; a bar under it would read as the selected tab. */
+[role='tablist'] {
+  scrollbar-width: none;
+}
+/* A sideways-scrolling tab row never scrolls up and down: the tabs' 1px underline overlap would otherwise show a vertical scrollbar in Chrome. */
+[role='tablist'].overflow-x-auto {
+  overflow-y: hidden;
+}
+[role='tablist']::-webkit-scrollbar {
+  display: none;
+}
+/* Every control shows where the keyboard is. :where() keeps this weaker than any control's own focus ring. */
+:where(button, a[href], [role='tab'], [role='button'], summary, select, input[type='checkbox'], input[type='radio']):focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: 2px;
+}
 
 /* ── Sidebar scrollbar styling (clean, completely hidden) ── */
 .sidebar-scroll {
