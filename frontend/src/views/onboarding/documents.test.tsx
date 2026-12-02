@@ -248,7 +248,7 @@ describe('documents on the candidate page', () => {
     const dialog = document.querySelector('[role=dialog]') as HTMLElement;
     const boxes = [...dialog.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
     expect(boxes.every((b) => b.disabled)).toBe(true);
-    expect(dialog.textContent).toContain('PAN card (already asked for)');
+    expect(dialog.textContent).toContain('Already asked for: PAN card');
     const other = dialog.querySelector('input:not([type])') as HTMLInputElement;
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(other, 'Class 12 marksheet');

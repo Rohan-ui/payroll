@@ -144,7 +144,9 @@ describe('offers', () => {
     expect(calls.some((c) => c.url.includes('/offers?') && c.url.includes('awaitingMyApproval=true'))).toBe(true);
     act(() => button('OFR-2026-100001')?.click());
     await settle();
-    expect(container.textContent).toContain('Dear Priya Rao');
+    // The letter is shown as the candidate gets it: the offer's own PDF, drawn in the page.
+    expect(calls.some((c) => c.url === '/api/v1/onboarding/offers/o1/pdf')).toBe(true);
+    expect(container.querySelector('[aria-busy]')).not.toBeNull();
 
     act(() => button('Approve')?.click());
     const approve = document.querySelector('[role=dialog]') as HTMLElement;

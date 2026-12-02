@@ -189,7 +189,7 @@ const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: str
   return (
     <div className="space-y-5">
       {/* Headline numbers */}
-      <div className="grid grid-cols-1 min-[440px]:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {kpis.map(({ label, value, hint, icon: Icon, tone, onClick }) => (
           <button key={label} type="button" onClick={onClick} className={cn(card, 'group p-4 text-left hover:border-teal-300 hover:shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500')}>
             <span className="flex items-start justify-between gap-3">
@@ -198,7 +198,7 @@ const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: str
             </span>
             <span className="block -mt-1 text-3xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value}</span>
             <span className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span className="truncate">{hint}</span>
+              <span>{hint}</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0 text-teal-600 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" aria-hidden="true" />
             </span>
           </button>
@@ -324,7 +324,7 @@ const Overview: React.FC<{ summary: OnboardingSummary; onOpenCandidate: (id: str
                   <li key={i.id}>
                     <button type="button" onClick={() => onOpenCandidate(i.candidate.id)} className="w-full flex items-center gap-3 py-2.5 text-left rounded hover:bg-slate-50 dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">
                       <span className="w-11 shrink-0 text-center rounded-lg border border-slate-200 dark:border-[#2B293E] py-1">
-                        <span className="block text-[10px] font-semibold uppercase text-slate-500">{new Date(i.startsAt).toLocaleDateString(undefined, { month: 'short', timeZone: i.timezone })}</span>
+                        <span className="block text-[11px] font-semibold uppercase text-slate-500">{new Date(i.startsAt).toLocaleDateString(undefined, { month: 'short', timeZone: i.timezone })}</span>
                         <span className="block text-base font-semibold leading-tight text-slate-900 dark:text-slate-100">{new Date(i.startsAt).toLocaleDateString(undefined, { day: 'numeric', timeZone: i.timezone })}</span>
                       </span>
                       <span className="min-w-0 flex-1">

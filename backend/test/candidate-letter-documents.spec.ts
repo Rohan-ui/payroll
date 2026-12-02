@@ -173,6 +173,21 @@ describe('Candidate Letter Documents System', () => {
     await prisma.$disconnect();
   });
 
+  it('never offers or makes a candidate letter from an employee-only template', async () => {
+    const exitTemplateId = randomUUID();
+    await prisma.rndtechnosoft_document_templates.create({
+      data: {
+        id: exitTemplateId, tenant_id: tenantId, template_name: 'Exit letter', template_kind: 'OFFBOARDING_LETTER',
+        rndtechnosoft_document_template_versions: { create: { id: randomUUID(), version_number: 1, version_status: 'APPROVED', approved_at: new Date(), title: 'Exit', body: 'Bye',
+          body_document: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Bye {{employee_name}}' }] }] } } },
+      },
+    });
+    expect((await service.listAvailableTemplates(tenantId)).some((t) => t.id === exitTemplateId)).toBe(false);
+    await expect(service.generateDocument(tenantId, harshitCandidateId, { templateId: exitTemplateId })).rejects.toThrow(/for employees, not candidates/);
+    await prisma.rndtechnosoft_document_template_versions.deleteMany({ where: { template_id: exitTemplateId } });
+    await prisma.rndtechnosoft_document_templates.delete({ where: { id: exitTemplateId } });
+  });
+
   it('Requirement 1: lists all available templates dynamically across multiple document kinds', async () => {
     const list = await service.listAvailableTemplates(tenantId);
     expect(Array.isArray(list)).toBe(true);

@@ -347,7 +347,7 @@ export const CandidateForm: React.FC<Props> = ({ candidate, meta, onCancel, onSa
 
       {showQuickAddModal && (
         <Dialog
-          title="Add Employment Type"
+          title="Add an employment type"
           description="Create a new employment type option for candidates and employees."
           onClose={() => {
             if (!quickAddSaving) setShowQuickAddModal(false);

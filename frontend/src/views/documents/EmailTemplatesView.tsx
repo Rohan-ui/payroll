@@ -223,10 +223,10 @@ export const EmailTemplatesView: React.FC<Props> = ({ onTemplateSelected, select
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className={primaryClass}
+            className={`${primaryClass} shrink-0 whitespace-nowrap`}
           >
-            <Plus className="w-4 h-4" />
-            <span>New Email Template</span>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>New email template</span>
           </button>
         )}
       </div>
@@ -388,7 +388,7 @@ export const EmailTemplatesView: React.FC<Props> = ({ onTemplateSelected, select
                     Updated {formatDateTime(tpl.updatedAt || tpl.updated_at || tpl.createdAt || tpl.created_at)}
                   </span>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setPreviewTemplate(tpl)}

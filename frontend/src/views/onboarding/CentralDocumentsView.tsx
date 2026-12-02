@@ -178,7 +178,7 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
   return (
     <div className="space-y-4">
       {/* Document Type Category Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-[#2B293E]">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-[#2B293E] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {DOCUMENT_TYPES.map((t) => {
           const isActive = type === t.key;
           const count = typeCounts[t.key] ?? 0;
@@ -199,7 +199,7 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
               <span>{t.label}</span>
               {t.key === 'ALL' || count > 0 ? (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  className={`px-1.5 py-0.2 rounded-full text-[11px] font-bold ${
                     isActive
                       ? 'bg-teal-600 text-white'
                       : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
@@ -418,7 +418,7 @@ export const CentralDocumentsView: React.FC<Props> = ({ onOpenCandidate }) => {
                       >
                         <Mail className="w-3.5 h-3.5 text-teal-600" aria-hidden="true" />
                         <span>{row.emailStatus}</span>
-                        {row.lastSentAt && <span className="text-slate-400 text-[10px]">({formatDate(row.lastSentAt)})</span>}
+                        {row.lastSentAt && <span className="text-slate-400 text-[11px]">({formatDate(row.lastSentAt)})</span>}
                       </button>
                     ) : (
                       <span className="text-slate-400 text-xs">Not sent</span>
@@ -602,7 +602,7 @@ const CentralDocVersionsModal: React.FC<{
 
   return (
     <Dialog
-      title={`Version History: ${title}`}
+      title={`Versions of ${title}`}
       description="Inspect version snapshots and download historical copies."
       onClose={onClose}
       size="md"
@@ -683,7 +683,7 @@ const CentralDocEmailsModal: React.FC<{
 
   return (
     <Dialog
-      title={`Email History: ${title}`}
+      title={`Emails sent for ${title}`}
       description="Record of email dispatches and delivery statuses."
       onClose={onClose}
       size="md"
@@ -713,7 +713,7 @@ const CentralDocEmailsModal: React.FC<{
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-xs text-slate-900 dark:text-slate-100">{e.recipientEmail}</span>
                 <span
-                  className={`px-2 py-0.5 text-[10px] font-bold rounded ${
+                  className={`px-2 py-0.5 text-[11px] font-bold rounded ${
                     e.deliveryStatus === 'SENT' || e.deliveryStatus === 'DELIVERED'
                       ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200'
                       : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
@@ -793,7 +793,7 @@ const CentralDocStatusModal: React.FC<{
 
   return (
     <Dialog
-      title={`Change Document Status: ${title}`}
+      title={`Change the status of ${title}`}
       description={`Current workflow status: ${currentStatus}`}
       onClose={onClose}
       size="sm"

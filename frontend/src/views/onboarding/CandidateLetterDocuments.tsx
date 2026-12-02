@@ -191,7 +191,6 @@ const CATEGORIES = [
   { id: 'APPOINTMENT', label: 'Appointment & Contracts' },
   { id: 'ONBOARDING', label: 'Joining & Welcome' },
   { id: 'AGREEMENT', label: 'NDAs & Agreements' },
-  { id: 'EXIT', label: 'Experience & Relieving' },
   { id: 'CUSTOM', label: 'Custom HR' },
 ];
 
@@ -345,7 +344,7 @@ const EmailPersonalizeEditor: React.FC<{
                 editor.chain().focus().insertContent(`{{${ph}}}`).run();
                 toast.success(`Inserted {{${ph}}}`);
               }}
-              className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-white dark:bg-white/10 border border-slate-200 dark:border-white/10 hover:border-teal-500 text-teal-700 dark:text-teal-300"
+              className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-white dark:bg-white/10 border border-slate-200 dark:border-white/10 hover:border-teal-500 text-teal-700 dark:text-teal-300"
             >
               {`{{${ph}}}`}
             </button>
@@ -1047,7 +1046,6 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       if (selectedCategory === 'APPOINTMENT') return ['APPOINTMENT_LETTER', 'EMPLOYMENT_CONTRACT', 'EMPLOYMENT_AGREEMENT'].includes(t.kind);
       if (selectedCategory === 'ONBOARDING') return ['JOINING_LETTER', 'WELCOME_LETTER'].includes(t.kind);
       if (selectedCategory === 'AGREEMENT') return t.kind === 'NDA';
-      if (selectedCategory === 'EXIT') return ['EXPERIENCE_LETTER', 'RELIEVING_LETTER'].includes(t.kind);
       if (selectedCategory === 'CUSTOM') return ['CUSTOM_HR', 'CERTIFICATE', 'APPRAISAL_LETTER', 'QUOTATION'].includes(t.kind);
 
       return true;
@@ -1319,7 +1317,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                                 <History className="w-3.5 h-3.5 text-slate-400" />
                                 <span>Version History</span>
                               </span>
-                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-500">
+                              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-500">
                                 v{doc.versionCount || 1}
                               </span>
                             </button>
@@ -1423,8 +1421,8 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── STEP 1: Template Selection Dialog ───────────────────── */}
       {workflowState === 'templates' && (
         <Dialog
-          title="Select Document Template"
-          description={`Choose any active document template to generate for ${candidateName}.`}
+          title="Choose a letter template"
+          description={`Letters are made from approved templates and filled with ${candidateName}’s details. You can check every value before it is made.`}
           onClose={() => setWorkflowState(null)}
           size="lg"
           footer={
@@ -1437,7 +1435,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
         >
           <div className="space-y-4">
             {/* Category tabs */}
-            <div className="flex gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-[#2B293E]">
+            <div className="flex flex-wrap gap-1.5 pb-2 border-b border-slate-200 dark:border-[#2B293E]">
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
@@ -1472,7 +1470,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                 <span>
                   <strong className="font-semibold">Standard letters:</strong> add {missingStandard.join(', ')} with your company&apos;s details filled in. Review and approve them in Settings → Documents &amp; letterheads before using them.
                 </span>
-                <button type="button" disabled={installingStandard} onClick={installStandard} className={primaryClass}>
+                <button type="button" disabled={installingStandard} onClick={installStandard} className={`${primaryClass} shrink-0 whitespace-nowrap`}>
                   {installingStandard ? 'Adding…' : 'Add standard letters'}
                 </button>
               </div>
@@ -1579,7 +1577,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                       <li key={f.key}>
                         <label htmlFor={`var-${f.key}`} className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
                           <span>{f.label}</span>
-                          <span className="font-mono text-[10px] font-normal text-slate-400">{`{{${f.key}}}`}</span>
+                          <span className="font-mono text-[11px] font-normal text-slate-400">{`{{${f.key}}}`}</span>
                         </label>
                         <div className="mt-1 flex gap-2">
                           <input
@@ -1760,7 +1758,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── Status Management Modal ────────────────────────────── */}
       {statusModalDoc && (
         <Dialog
-          title={isOverrideMode ? 'Override Document Status (Administrative)' : 'Change Document Status'}
+          title={isOverrideMode ? 'Override the letter’s status' : 'Change the letter’s status'}
           description={
             isOverrideMode
               ? `Administrative override for “${statusModalDoc.documentTitle}”. Bypasses standard lifecycle progression. Reason is permanently recorded in the audit trail.`
@@ -1926,7 +1924,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── Complete Version History Modal ──────────────────────── */}
       {versionModalDoc && (
         <Dialog
-          title="Document Version History"
+          title="Letter versions"
           description={`Complete immutable version log for “${versionModalDoc.documentTitle}”.`}
           onClose={() => setVersionModalDoc(null)}
           size="lg"
@@ -2035,7 +2033,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── Restore Version Confirmation Modal ──────────────────── */}
       {versionToRestore && (
         <Dialog
-          title={`Restore Version v${versionToRestore.versionNumber}?`}
+          title={`Restore version ${versionToRestore.versionNumber}?`}
           description="Restoring an earlier version creates a brand new immutable version containing that historical snapshot. Past revisions remain untouched and will never be overwritten."
           onClose={() => setVersionToRestore(null)}
           size="md"
@@ -2073,7 +2071,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── Send Email Composition Modal ────────────────────────── */}
       {emailModalDoc && (
         <Dialog
-          title="Send Document via Email"
+          title="Email the letter"
           description={`Compose, personalize, and deliver official PDF to ${candidateName}.`}
           onClose={() => setEmailModalDoc(null)}
           size="2xl"
@@ -2425,7 +2423,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── Send Confirmation Dialog ────────────────────────────── */}
       {showSendConfirm && emailModalDoc && emailPreview && (
         <Dialog
-          title="Confirm PDF Delivery"
+          title="Send the letter as a PDF?"
           description={`Are you sure you want to send this ${emailModalDoc.typeLabel} to ${recipientEmail}?`}
           onClose={() => setShowSendConfirm(false)}
           size="sm"
@@ -2463,7 +2461,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
                     <strong>Unresolved Placeholders in Message:</strong>
                     <div className="flex flex-wrap gap-1 mt-1">
                       {unresolvedTokens.map((t) => (
-                        <span key={t} className="px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-900/40 font-mono text-[10px] font-bold">
+                        <span key={t} className="px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-900/40 font-mono text-[11px] font-bold">
                           {`{{${t}}}`}
                         </span>
                       ))}
@@ -2511,7 +2509,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── Email History Modal ─────────────────────────────────── */}
       {emailHistoryDoc && (
         <Dialog
-          title="Email Delivery History"
+          title="Emails sent"
           description={`Delivery attempts and audit records for “${emailHistoryDoc.documentTitle}”.`}
           onClose={() => setEmailHistoryDoc(null)}
           size="lg"
@@ -2587,7 +2585,7 @@ export const CandidateLetterDocuments: React.FC<Props> = ({ candidateId, candida
       {/* ── Email Templates Management Module Modal ───────────── */}
       {showEmailTemplatesModal && (
         <Dialog
-          title="Email Templates Module"
+          title="Email templates"
           description="Create, customize, preview, and link reusable email templates to document templates."
           onClose={() => {
             setShowEmailTemplatesModal(false);

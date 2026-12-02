@@ -523,14 +523,22 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
                 onClick={() =>
                   onboardingApi.archive(candidate.id).then((c) => { setCandidate(c); setOpen(null); toast.success('Candidate archived'); }).catch((e: Error) => toast.error(e.message))
                 }
-                className="px-4 py-2 text-sm font-semibold rounded-xl bg-slate-800 hover:bg-slate-900 text-white"
+                disabled={hasLiveInterview}
+                className="px-4 py-2 text-sm font-semibold rounded-xl bg-slate-800 hover:bg-slate-900 text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Archive
               </button>
             </>
           }
         >
-          <p className="text-sm text-slate-600 dark:text-slate-300">A candidate with a scheduled interview can't be archived; cancel the interview first.</p>
+          {/* The server refuses the same; saying so here saves a failed click. */}
+          {hasLiveInterview ? (
+            <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+              {candidate.fullName} has an interview scheduled. Cancel it in the Interviews tab first, then archive.
+            </p>
+          ) : (
+            <p className="text-sm text-slate-600 dark:text-slate-300">Their record, interviews and documents are kept. Find them under Showing → Archived on the candidates list.</p>
+          )}
         </Dialog>
       )}
 
@@ -632,7 +640,7 @@ const StageDialog: React.FC<{ candidate: CandidateDetail; override: boolean; onC
 
   return (
     <Dialog
-      title={override ? 'Override Candidate Stage (Administrative)' : 'Change Candidate Stage'}
+      title={override ? 'Override the candidate’s stage' : 'Change the candidate’s stage'}
       description={
         override
           ? `Administratively moves the candidate to any recruitment workflow stage outside standard progression rules. Current stage: ${currentStageName}. A mandatory reason (min 10 characters) is permanently logged.`

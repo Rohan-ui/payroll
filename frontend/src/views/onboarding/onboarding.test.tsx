@@ -196,6 +196,23 @@ describe('Onboarding', () => {
     expect(document.querySelector('[role=dialog]')?.textContent).toContain('saving adds you to it');
   });
 
+  it('holds back archiving while an interview is scheduled, and says why', async () => {
+    granted = new Set(['onboarding.view', 'onboarding.candidates.manage']);
+    detail = { ...DETAIL, status: 'INTERVIEW_SCHEDULED', interviews: [{
+      id: 'i1', roundNumber: 1, roundName: null, interviewType: 'ONLINE', startsAt: '2099-01-01T05:00:00Z', durationMinutes: 45, timezone: 'Asia/Kolkata', location: null,
+      meetingLink: null, instructions: null, status: 'SCHEDULED', cancelReason: null, decision: null, decisionNotes: null, decidedBy: null, decidedAt: null, isMine: false, panel: [],
+    }] };
+    await render();
+    act(() => button('Candidates')?.click());
+    await settle();
+    act(() => button('Priya Rao')?.click());
+    await settle();
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Archive')?.click());
+    const dialog = document.querySelector('[role=dialog]') as HTMLElement;
+    expect(dialog.textContent).toContain('has an interview scheduled. Cancel it in the Interviews tab first');
+    expect(([...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Archive') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('offers only the actions the viewer may take', async () => {
     granted = new Set(['onboarding.view']);
     await render();
