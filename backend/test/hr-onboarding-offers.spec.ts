@@ -273,6 +273,40 @@ describe('HRMS onboarding offers', () => {
       expect((await asA('post', `/onboarding/candidates/${ids.candidate}/offers`, offerInput())).status).toBe(409);
       expect((await asB('get', `/onboarding/offers/${ids.offer}`)).status).toBe(404);
     });
+
+    it('prints the pay lines in the letter: as the template’s own salary figures, or as the pay table when it has none', async () => {
+      // Two approved formatted templates: one lays out its own Annexure with salary placeholders, one has no pay at all.
+      const template = async (name: string, text: string) => {
+        const versionId = randomUUID();
+        await prisma.rndtechnosoft_document_templates.create({
+          data: {
+            id: randomUUID(), tenant_id: a.tenantId, template_name: name, template_kind: 'OFFER_LETTER',
+            rndtechnosoft_document_template_versions: { create: { id: versionId, version_number: 1, version_status: 'APPROVED', approved_at: new Date(), title: name, body: text,
+              body_document: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } } },
+          },
+        });
+        return versionId;
+      };
+      const annexure = await template('Annexure letter', 'Basic {{basic_salary}}; HRA {{hra}}; Net {{net_salary}}; CTC {{annual_ctc}}; to {{candidate_email}}.');
+      const plain = await template('Plain agreement', 'Welcome aboard, {{candidate_name}}.');
+      const letterOf = async () => {
+        const offer = (await asA('get', `/onboarding/offers/${ids.offer}`)).body.data;
+        const doc = await prisma.rndtechnosoft_candidate_documents.findUniqueOrThrow({ where: { id: offer.candidateDocumentId } });
+        return JSON.stringify(doc.rendered_document);
+      };
+
+      expect((await asA('put', `/onboarding/offers/${ids.offer}`, offerInput({ templateVersionId: annexure }))).status).toBe(200);
+      const filled = await letterOf();
+      // Monthly figures from the annual pay lines, worked out exactly: 900000.50 / 12, 300000.25 / 12, their sum.
+      expect(filled).toContain('Basic 75,000.04; HRA 25,000.02; Net 1,00,000.06; CTC 12,00,000.75; to priya.main.');
+      expect(filled).not.toContain('compensationTable');
+
+      expect((await asA('put', `/onboarding/offers/${ids.offer}`, offerInput({ templateVersionId: plain }))).status).toBe(200);
+      expect(await letterOf()).toContain('compensationTable');
+
+      // Back to the template the later tests expect.
+      expect((await asA('put', `/onboarding/offers/${ids.offer}`, offerInput())).status).toBe(200);
+    });
   });
 
   describe('approval', () => {
