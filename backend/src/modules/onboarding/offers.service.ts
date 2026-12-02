@@ -13,8 +13,8 @@ import { OnboardingMailerService, OnboardingSendOutcome, escapeHtml } from './on
 import { DocumentPdfService } from '@/modules/documents/document-pdf.service';
 import { LetterheadsService } from '@/modules/documents/letterheads.service';
 import { CANDIDATE_STATUS_LABELS, CandidateStatus } from './onboarding-workflow';
-import { formatInr, formatLetterDate, renderTemplate } from '@/modules/documents/document-templates';
-import { DocNode, fillDocument } from '@/modules/documents/rich-document';
+import { formatInr, formatLetterDate, renderTemplate, salaryPlaceholders } from '@/modules/documents/document-templates';
+import { DocNode, fillDocument, hasCompensationTable } from '@/modules/documents/rich-document';
 import { ListOffersQueryDto, OfferInputDto, OfferPreviewDto, SubmitOfferDto } from './dto/onboarding.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -336,7 +336,7 @@ export class OffersService {
     const data = await this.offerData(tenantId, input);
     const draft = { offer_code: 'Draft (not saved)', candidate_id: candidate.id, ...data.offer };
     const [letter, version] = await Promise.all([
-      this.renderLetter(this.prisma, tenantId, draft),
+      this.renderLetter(this.prisma, tenantId, draft, data.components),
       this.prisma.rndtechnosoft_document_template_versions.findFirstOrThrow({ where: { tenant_id: tenantId, id: data.offer.template_version_id } }),
     ]);
     return this.pdf.render(
@@ -381,7 +381,7 @@ export class OffersService {
           select: { template_id: true },
         });
 
-        const letter = await this.renderLetter(tx, tenantId, { offer_code: code, candidate_id: id, ...data.offer });
+        const letter = await this.renderLetter(tx, tenantId, { offer_code: code, candidate_id: id, ...data.offer }, data.components);
         const docId = randomUUID();
         const docVerId = randomUUID();
 
@@ -397,6 +397,8 @@ export class OffersService {
             template_version_id: data.offer.template_version_id,
             rendered_title: letter.title,
             rendered_body: letter.body,
+            // The formatted letter too, so the Letters list shows its layout and pay table, not plain text.
+            rendered_document: (letter.document ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull,
             version_number: 1,
             created_by_tenant_member_id: actor.tenantMemberId,
             updated_by_tenant_member_id: actor.tenantMemberId,
@@ -411,6 +413,7 @@ export class OffersService {
             version_number: 1,
             title: `${data.offer.job_title} Offer Letter`,
             body: letter.body,
+            document_data: (letter.document ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull,
             changelog_note: 'Initial offer draft created',
             created_by_tenant_member_id: actor.tenantMemberId,
           },
@@ -445,7 +448,7 @@ export class OffersService {
       await tx.rndtechnosoft_offer_components.createMany({ data: data.components.map((c) => ({ ...c, id: randomUUID(), tenant_id: tenantId, offer_id: offer.id })) });
 
       if (offer.candidate_document_id) {
-        const letter = await this.renderLetter(tx, tenantId, { offer_code: offer.offer_code, candidate_id: offer.candidate_id, ...data.offer });
+        const letter = await this.renderLetter(tx, tenantId, { offer_code: offer.offer_code, candidate_id: offer.candidate_id, ...data.offer }, data.components);
         await tx.rndtechnosoft_candidate_documents.update({
           where: { tenant_id_id: { tenant_id: tenantId, id: offer.candidate_document_id } },
           data: {
@@ -453,6 +456,7 @@ export class OffersService {
             template_version_id: data.offer.template_version_id,
             rendered_title: letter.title,
             rendered_body: letter.body,
+            rendered_document: (letter.document ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull,
             updated_by_tenant_member_id: actor.tenantMemberId,
             updated_at: new Date(),
           },
@@ -1149,11 +1153,19 @@ export class OffersService {
   private async renderLetter(
     db: Db,
     tenantId: string,
-    offer: { offer_code: string; candidate_id: string; template_version_id: string; job_title: string; department_id: string | null; designation_id: string | null; employment_type_id: string | null; reporting_manager_employee_id: string | null; work_location: string | null; annual_ctc: Prisma.Decimal; probation_months: number | null; joining_date: Date; expires_on: Date; special_terms: string | null },
+    offer: { id?: string; offer_code: string; candidate_id: string; template_version_id: string; job_title: string; department_id: string | null; designation_id: string | null; employment_type_id: string | null; reporting_manager_employee_id: string | null; work_location: string | null; annual_ctc: Prisma.Decimal; probation_months: number | null; joining_date: Date; expires_on: Date; special_terms: string | null },
+    /** The pay lines; a saved offer's are read when not given. */
+    components?: { component_label: string; annual_amount: Prisma.Decimal }[],
   ) {
+    const lines = components ?? (offer.id
+      ? await db.rndtechnosoft_offer_components.findMany({ where: { tenant_id: tenantId, offer_id: offer.id }, orderBy: { sort_order: 'asc' }, select: { component_label: true, annual_amount: true } })
+      : []);
     const [version, candidate, department, designation, employmentType, manager, company] = await Promise.all([
       db.rndtechnosoft_document_template_versions.findFirstOrThrow({ where: { tenant_id: tenantId, id: offer.template_version_id }, select: { title: true, body: true, body_document: true } }),
-      db.rndtechnosoft_candidates.findFirstOrThrow({ where: { tenant_id: tenantId, id: offer.candidate_id }, select: { full_name: true } }),
+      db.rndtechnosoft_candidates.findFirstOrThrow({
+        where: { tenant_id: tenantId, id: offer.candidate_id },
+        select: { full_name: true, email: true, phone: true, address: true, recruiter: { select: { rndtechnosoft_users: { select: { display_name: true, email: true } } } } },
+      }),
       offer.department_id ? db.rndtechnosoft_departments.findFirst({ where: { tenant_id: tenantId, id: offer.department_id }, select: { department_name: true } }) : null,
       offer.designation_id ? db.rndtechnosoft_designations.findFirst({ where: { tenant_id: tenantId, id: offer.designation_id }, select: { designation_name: true } }) : null,
       offer.employment_type_id ? db.rndtechnosoft_employment_types.findFirst({ where: { tenant_id: tenantId, id: offer.employment_type_id }, select: { employment_type_name: true } }) : null,
@@ -1162,8 +1174,21 @@ export class OffersService {
         : null,
       this.companyName(tenantId),
     ]);
+    const recruiter = candidate.recruiter?.rndtechnosoft_users;
     const values: Record<string, string> = {
+      // The Annexure A figures (basic, HRA, PF, ESIC, PT, totals, net, monthly CTC) from the pay lines.
+      ...salaryPlaceholders(lines.map((l) => ({ label: l.component_label, annualAmount: l.annual_amount })), offer.annual_ctc),
       candidate_name: candidate.full_name,
+      first_name: candidate.full_name.split(/\s+/)[0] ?? candidate.full_name,
+      candidate_email: candidate.email,
+      email: candidate.email,
+      candidate_phone: candidate.phone ?? '',
+      phone: candidate.phone ?? '',
+      candidate_address: candidate.address ?? '',
+      address: candidate.address ?? '',
+      recruiter_name: recruiter?.display_name || recruiter?.email || '',
+      recruiter: recruiter?.display_name || recruiter?.email || '',
+      annual_salary: formatInr(offer.annual_ctc),
       company_name: company,
       job_title: offer.job_title,
       department: department?.department_name ?? '',
@@ -1178,9 +1203,15 @@ export class OffersService {
       special_terms: offer.special_terms ?? 'None',
       offer_reference: offer.offer_code,
       today: formatLetterDate(todayDate()),
+      date: formatLetterDate(todayDate()),
     };
     // A formatted version is filled as a document, keeping each placeholder's formatting.
-    const document = version.body_document ? fillDocument(version.body_document as unknown as DocNode, values) : undefined;
+    const source = version.body_document as unknown as DocNode | null;
+    // A template with neither the pay table nor a salary figure still shows the pay lines: the table goes at the end.
+    const withPay = source && lines.length > 0 && !hasCompensationTable(source) && !usesSalaryFigures(source)
+      ? { ...source, content: [...(source.content ?? []), { type: 'compensationTable' } as DocNode] }
+      : source;
+    const document = withPay ? fillDocument(withPay, values) : undefined;
     return { title: renderTemplate(version.title, values), body: renderTemplate(version.body, values), document };
   }
 
@@ -1292,4 +1323,13 @@ export class OffersService {
       }
     }
   }
+}
+
+/** Placeholders that print pay figures; a template using any of them lays out its own salary table. */
+const SALARY_KEYS = new Set(['basic_salary', 'hra', 'special_allowance', 'gross_salary', 'pf_employer', 'esic_employer', 'total_b', 'pf_employee', 'esic_employee', 'pt', 'total_c', 'net_salary', 'monthly_ctc', 'annual_ctc']);
+function usesSalaryFigures(node: DocNode): boolean {
+  const key = (node.attrs as { key?: unknown } | undefined)?.key;
+  if (node.type === 'placeholder' && typeof key === 'string' && SALARY_KEYS.has(key.replace(/_annual$/, ''))) return true;
+  if (typeof node.text === 'string' && [...node.text.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/g)].some((m) => SALARY_KEYS.has(m[1].replace(/_annual$/, '')))) return true;
+  return (node.content ?? []).some(usesSalaryFigures);
 }
