@@ -104,7 +104,7 @@ export function nextStep(candidate: CandidateDetail, can: (permission: string) =
         }
         return {
           title: `Decide on round ${undecided.roundNumber}`,
-          detail: `${given} of ${undecided.panel.length} interviewers gave feedback. Select the candidate, reject them, or hold another round.`,
+          detail: `${given} of ${undecided.panel.length} interviewers gave feedback. Select the candidate (they move to Selected, ready for an offer), reject them, or hold another round.${can('onboarding.candidates.decide') ? '' : ' Someone allowed to decide on candidates records this.'}`,
           action: can('onboarding.candidates.decide') ? { label: 'Record decision', to: { kind: 'decide', interview: undecided } } : undefined,
         };
       }
@@ -117,7 +117,7 @@ export function nextStep(candidate: CandidateDetail, can: (permission: string) =
       }
       return {
         title: 'Prepare the offer',
-        detail: 'Set the CTC, joining date and terms. It goes for approval, then to the candidate. You can already ask for joining documents.',
+        detail: `Set the CTC, joining date and terms. It goes for approval, then to the candidate. You can already ask for joining documents.${can('onboarding.offers.manage') ? '' : ' Someone allowed to manage offers creates it.'}`,
         action: can('onboarding.offers.manage') ? { label: 'Create offer', to: { kind: 'create-offer' } } : undefined,
       };
     case 'OFFER_SENT':

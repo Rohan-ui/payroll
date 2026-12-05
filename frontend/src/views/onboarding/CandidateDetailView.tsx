@@ -41,7 +41,7 @@ import { CandidateLetterDocuments } from './CandidateLetterDocuments';
 import { ConvertToEmployeeModal } from './ConvertToEmployeeModal';
 import { CandidateProgress } from './CandidateProgress';
 import { CandidateTasks } from './CandidateTasks';
-import { nextStep, type NextAction } from './candidate-next-step';
+import { nextStep, type NextAction, type NextStep } from './candidate-next-step';
 
 interface Props {
   candidateId: string;
@@ -69,6 +69,13 @@ const actionClass = 'px-3 py-1.5 text-xs font-semibold rounded-lg border border-
 export type CandidateTab = 'overview' | 'form' | 'interviews' | 'documents';
 
 /** Matches the server: conversion follows an accepted offer. */
+const isCandidateStatus = (value: string): value is CandidateStatus => (CANDIDATE_STATUSES as string[]).includes(value);
+
+/** Why the stage list can't select a candidate: selection comes from the interview decision. */
+const ACTION_ONLY_HINT: Partial<Record<CandidateStatus, string>> = {
+  INTERVIEW_SCHEDULED: 'A candidate becomes Selected only through a “Select” decision on a held interview, not by changing the stage.',
+  INTERVIEW_COMPLETED: 'A candidate becomes Selected only through a “Select” decision on the interview, not by changing the stage.',
+};
 const CONVERTIBLE_FROM: CandidateStatus[] = ['OFFER_ACCEPTED', 'DOCUMENT_COLLECTION', 'VERIFICATION', 'READY_TO_JOIN'];
 
 export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack, onEdit, onOpenOffer, onCreateOffer, initialTab = 'overview' }) => {
@@ -86,6 +93,7 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
   const [emailNotice, setEmailNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const [note, setNote] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const progressRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -94,10 +102,13 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
   useEffect(load, [load]);
 
   const afterInterviewAction = (message: string) => (result: InterviewActionResult) => {
+    const justSelected = result.candidate.status === 'SELECTED' && candidate?.status !== 'SELECTED';
     setCandidate(result.candidate);
     setOpen(null);
     setEmailNotice(describeEmails(result.notifications));
-    toast.success(message);
+    toast.success(justSelected ? `${result.candidate.fullName} is selected. Next: prepare the offer.` : message);
+    // Bring the next step (create the offer) into view: the decision is usually made from far down the Interviews tab.
+    if (justSelected) progressRef.current?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth' });
   };
 
   if (error) {
@@ -141,6 +152,7 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
     tabRefs.current[target.id]?.focus();
   };
 
+  const step = nextStep(candidate, can);
   const runNextAction = (action: NextAction) => {
     if (action.kind === 'tab') setTab(action.tab);
     else if (action.kind === 'schedule') setOpen({ kind: 'schedule' });
@@ -244,7 +256,9 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
         </div>
       </div>
 
-      <CandidateProgress candidate={candidate} step={nextStep(candidate, can)} onAction={runNextAction} />
+      <div ref={progressRef} className="scroll-mt-4">
+        <CandidateProgress candidate={candidate} step={step} onAction={runNextAction} />
+      </div>
 
       {emailNotice && (
         <div role="status" className={`p-3 rounded-xl border text-sm flex items-start justify-between gap-3 ${emailNotice.tone === 'ok' ? 'border-teal-200 bg-teal-50 text-teal-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
@@ -429,6 +443,14 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
                           Decision: {DECISION_LABELS[interview.decision]}{interview.decidedBy ? ` by ${interview.decidedBy}` : ''}{interview.decisionNotes ? `, “${interview.decisionNotes}”` : ''}
                         </p>
                       )}
+                      {interview.decision === 'SELECT' && candidate.status === 'SELECTED' && !archived && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
+                          <span className="min-w-0 flex-1"><span className="font-semibold">Selected.</span> Next: {step.title.charAt(0).toLowerCase() + step.title.slice(1)}.</span>
+                          {step.action && (
+                            <button type="button" onClick={() => step.action && runNextAction(step.action.to)} className={actionClass}>{step.action.label}</button>
+                          )}
+                        </div>
+                      )}
                       {(mayFeedback || canDecide || canManage) && (
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           {canFeedback && <button type="button" onClick={() => setOpen({ kind: 'feedback', interview })} className={actionClass}>Give feedback</button>}
@@ -505,6 +527,8 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
         <StageDialog
           candidate={candidate}
           override={open.kind === 'override'}
+          step={step}
+          onNextAction={(action) => { setOpen(null); runNextAction(action); }}
           onClose={() => setOpen(null)}
           onDone={(c) => { setCandidate(c); setOpen(null); toast.success(open.kind === 'override' ? 'Stage overridden' : 'Stage changed'); }}
         />
@@ -558,9 +582,18 @@ export const CandidateDetailView: React.FC<Props> = ({ candidateId, meta, onBack
 };
 
 /** A move along the workflow, or an override with a written reason. */
-const StageDialog: React.FC<{ candidate: CandidateDetail; override: boolean; onClose: () => void; onDone: (candidate: CandidateDetail) => void }> = ({
+const StageDialog: React.FC<{
+  candidate: CandidateDetail;
+  override: boolean;
+  step: NextStep;
+  onNextAction: (action: NextAction) => void;
+  onClose: () => void;
+  onDone: (candidate: CandidateDetail) => void;
+}> = ({
   candidate,
   override,
+  step,
+  onNextAction,
   onClose,
   onDone,
 }) => {
@@ -596,7 +629,10 @@ const StageDialog: React.FC<{ candidate: CandidateDetail; override: boolean; onC
       ? workflowData.allStages
           .filter((s) => s.stageKey !== candidate.status)
           .map((s) => ({ value: s.stageKey, label: `${s.name} (${s.stageType})`, obj: s }))
-      : workflowData.validNextStages.map((s) => ({
+      : workflowData.validNextStages
+          // A stage named after a status only an action sets (selected, offer sent…) is refused by hand; don't offer it.
+          .filter((s) => !isCandidateStatus(s.stageKey) || candidate.manualMoves.includes(s.stageKey))
+          .map((s) => ({
           value: s.stageKey,
           label: s.transitionName ? `${s.name} — ${s.transitionName}` : `${s.name} (${s.stageType})`,
           obj: s,
@@ -667,6 +703,16 @@ const StageDialog: React.FC<{ candidate: CandidateDetail; override: boolean; onC
       }
     >
       {error && <p role="alert" className="mb-3 p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-800">{error}</p>}
+
+      {!override && (
+        <div className="mb-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-xs text-slate-700 dark:border-teal-900/60 dark:bg-teal-950/20 dark:text-slate-300">
+          <p className="font-semibold text-slate-900 dark:text-slate-100">Usual next step: {step.title}</p>
+          <p className="mt-0.5">{step.detail}{ACTION_ONLY_HINT[candidate.status] ? ` ${ACTION_ONLY_HINT[candidate.status]}` : ''}</p>
+          {step.action && (
+            <button type="button" onClick={() => step.action && onNextAction(step.action.to)} className={`${actionClass} mt-2`}>{step.action.label}</button>
+          )}
+        </div>
+      )}
 
       {loadingOptions ? (
         <div className="py-4 text-center text-xs text-slate-500">Loading workflow stage options…</div>

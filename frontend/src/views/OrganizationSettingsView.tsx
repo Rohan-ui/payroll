@@ -17,7 +17,6 @@ import { ExitFormTemplatesMaster } from './settings/ExitFormTemplatesMaster';
 import { PhoneInputWithCountryCode } from '@/components/crm/PhoneInputWithCountryCode';
 import { OrgStructureMaster } from './settings/OrgStructureMaster';
 import { EmploymentTypesMaster } from './settings/EmploymentTypesMaster';
-import { WorkflowBuilderView } from './onboarding/workflow-builder/WorkflowBuilderView';
 
 import { apiFetch } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -32,7 +31,6 @@ type SettingsTab =
   | 'employment-types'
   | 'org-structure'
   | 'document-types'
-  | 'onboarding-workflow'
   | 'task-templates'
   | 'exit-forms'
   | 'integrations'
@@ -264,7 +262,7 @@ const EMPTY_MEMBER_FORM = { first_name: '', last_name: '', email: '', phone: '',
 const TAB_GROUPS: { label: string; tabs: SettingsTab[] }[] = [
   { label: 'Workspace', tabs: ['organization', 'modules', 'org-structure', 'employment-types'] },
   { label: 'People & access', tabs: ['users', 'roles'] },
-  { label: 'Hiring & documents', tabs: ['documents', 'document-types', 'onboarding-workflow', 'task-templates'] },
+  { label: 'Hiring & documents', tabs: ['documents', 'document-types', 'task-templates'] },
   { label: 'Exits', tabs: ['exit-forms'] },
   { label: 'CRM', tabs: ['integrations', 'industries'] },
 ];
@@ -277,7 +275,6 @@ const TAB_ORDER: SettingsTab[] = [
   'documents',
   'org-structure',
   'employment-types',
-  'onboarding-workflow',
   'task-templates',
   'exit-forms',
   'integrations',
@@ -328,7 +325,6 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
     if (tab === 'documents') return can('documents.view');
     if (tab === 'employment-types') return canViewOrg;
     if (tab === 'org-structure') return canViewOrg;
-    if (tab === 'onboarding-workflow') return canViewOrg || can('onboarding.candidates.manage');
     if (tab === 'task-templates') return isModuleEnabled('HRMS') && can('onboarding.view');
     if (tab === 'exit-forms') return isModuleEnabled('HRMS') && can('offboarding.view');
     if (tab === 'industries') return crmEnabled && can('masters.industries.view');
@@ -942,7 +938,6 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
     'document-types': { label: 'Candidate document types', description: 'Documents candidates are asked to upload during onboarding.', icon: <FileCheck className="w-4 h-4" aria-hidden="true" /> },
     'task-templates': { label: 'Interview tasks', description: 'Take-home tasks you send candidates, with a deadline.', icon: <ClipboardList className="w-4 h-4" aria-hidden="true" /> },
     'exit-forms': { label: 'Exit interview forms', description: 'Questions you send people leaving, answered through a personal link.', icon: <ClipboardCheck className="w-4 h-4" aria-hidden="true" /> },
-    'onboarding-workflow': { label: 'Onboarding workflow', description: 'The steps a new hire goes through, from offer to first day.', icon: <Layers className="w-4 h-4" aria-hidden="true" /> },
     integrations: { label: 'Lead channels & APIs', description: 'Where CRM leads come from, and the API keys that send them.', icon: <Radio className="w-4 h-4" aria-hidden="true" /> },
     industries: { label: 'Industry taxonomy', description: 'Industries used to classify CRM leads and accounts.', icon: <Layers className="w-4 h-4" aria-hidden="true" /> },
   };
@@ -2684,7 +2679,6 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
       {currentTab === 'org-structure' && <OrgStructureMaster canEdit={canEditOrg} />}
       {currentTab === 'employment-types' && <EmploymentTypesMaster canEdit={canEditOrg} />}
       {currentTab === 'document-types' && <DocumentTypesMaster />}
-      {currentTab === 'onboarding-workflow' && <WorkflowBuilderView />}
       {currentTab === 'task-templates' && <TaskTemplatesMaster canEdit={can('onboarding.interviews.schedule')} />}
       {currentTab === 'exit-forms' && <ExitFormTemplatesMaster />}
         </div>

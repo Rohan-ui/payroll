@@ -216,6 +216,59 @@ describe('Onboarding', () => {
     expect(([...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Archive') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('shows how a candidate becomes selected, and points to the offer once they are', async () => {
+    const held = {
+      id: 'i1', roundNumber: 1, roundName: null, interviewType: 'ONLINE', startsAt: '2020-01-01T05:00:00Z', durationMinutes: 45, timezone: 'Asia/Kolkata', location: null,
+      meetingLink: null, instructions: null, status: 'COMPLETED', cancelReason: null, decision: null as string | null, decisionNotes: null, decidedBy: null as string | null, decidedAt: null, isMine: true,
+      panel: [{ memberId: 'm1', name: 'Ravi Interviewer', rating: 5, recommendation: 'STRONG_YES', notes: null, submittedAt: '2020-01-01T06:00:00Z' }],
+    };
+    detail = { ...DETAIL, status: 'INTERVIEW_COMPLETED', manualMoves: ['WITHDRAWN'], interviews: [held] };
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>;
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/valid-stages')) {
+        // The default diagram offers "Selected" from the interview stage; only the decision may set it.
+        const stage = (stageKey: string, name: string) => ({ id: stageKey, stageKey, name, description: null, stageType: 'STANDARD', isTerminal: false, colorCode: null, iconName: null, transitionName: null, stageConfig: null });
+        return json({ success: true, data: { candidate: null, workflow: null, currentStage: null, validNextStages: [stage('SELECTED', 'Selected'), stage('WITHDRAWN', 'Withdrawn')], allStages: [] } });
+      }
+      if (url.endsWith('/interviews/i1/decision')) {
+        calls.push({ url, method: 'POST', body: JSON.parse(String(init.body)) });
+        return json({ success: true, data: { candidate: { ...detail, status: 'SELECTED', manualMoves: ['OFFER_SENT', 'REJECTED', 'WITHDRAWN'], interviews: [{ ...held, status: 'PASSED', decision: 'SELECT', decidedBy: 'Asha HR' }] }, interviewId: 'i1' } });
+      }
+      return base(url, init);
+    });
+    granted = new Set([...ALL, 'onboarding.offers.manage']);
+    await render();
+    act(() => button('Candidates')?.click());
+    await settle();
+    act(() => button('Priya Rao')?.click());
+    await settle();
+
+    // Changing the stage can't select them; the dialog says how, and opens the decision.
+    act(() => button('Change stage')?.click());
+    await settle();
+    let dialog = document.querySelector('[role=dialog]') as HTMLElement;
+    expect([...dialog.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Choose new stage', 'Withdrawn (STANDARD)']);
+    expect(dialog.textContent).toContain('becomes Selected only through a “Select” decision on the interview');
+    act(() => [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Record decision')?.click());
+    await settle();
+    dialog = document.querySelector('[role=dialog]') as HTMLElement;
+    expect(dialog.textContent).toContain('Decide on Priya Rao after round 1');
+
+    act(() => (dialog.querySelector('input[type=radio]') as HTMLInputElement).click());
+    await act(async () => [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Select Priya Rao')?.click());
+    await settle();
+    expect(calls.find((c) => c.url.endsWith('/decision'))?.body).toEqual({ decision: 'SELECT' });
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+    expect(container.querySelector('[aria-label="Hiring progress"]')?.textContent).toContain('Prepare the offer');
+
+    // The decided round says what comes next, with the button for it.
+    act(() => button('Interviews')?.click());
+    await settle();
+    expect(container.textContent).toContain('Selected. Next: prepare the offer.');
+    expect([...container.querySelectorAll('section button')].filter((b) => b.textContent?.trim() === 'Create offer').length).toBeGreaterThanOrEqual(1);
+  });
+
   it('offers only the actions the viewer may take', async () => {
     granted = new Set(['onboarding.view']);
     await render();
