@@ -97,6 +97,20 @@ export function matchesDayFilter(record: { attendance_status: string; late_minut
   return record.attendance_status === filter;
 }
 
+/**
+ * Whether an employee matches the attendance search: name (first, last or full),
+ * employee code, work email, or role (the designation of their current employment).
+ */
+export function matchesEmployeeSearch(
+  emp: { first_name: string; last_name: string | null; employee_code: string; work_email?: string | null; rndtechnosoft_employee_employments: { rndtechnosoft_designations?: { designation_name: string } | null }[] },
+  search?: string,
+): boolean {
+  const q = search?.trim().toLowerCase();
+  if (!q) return true;
+  const role = emp.rndtechnosoft_employee_employments[0]?.rndtechnosoft_designations?.designation_name;
+  return [`${emp.first_name} ${emp.last_name ?? ''}`, emp.employee_code, emp.work_email, role].some((v) => v?.toLowerCase().includes(q));
+}
+
 /** A working day with no record: absent once it has passed, FUTURE while it has not come yet. */
 export function unrecordedDayStatus(date: string, today: string): 'ABSENT' | 'FUTURE' {
   return date > today ? 'FUTURE' : 'ABSENT';
@@ -1622,16 +1636,6 @@ export class AttendanceService {
       where: {
         tenant_id: tenantId,
         employee_status: 'ACTIVE',
-        ...(search
-          ? {
-              OR: [
-                { first_name: { contains: search, mode: 'insensitive' } },
-                { last_name: { contains: search, mode: 'insensitive' } },
-                { employee_code: { contains: search, mode: 'insensitive' } },
-                { work_email: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
       },
       select: {
         id: true,
@@ -1652,12 +1656,13 @@ export class AttendanceService {
     });
 
     // Filter by department in memory if departmentId provided
-    const inDepartment = departmentId
-      ? employees.filter((e) => {
-          const empDeptId = e.rndtechnosoft_employee_employments[0]?.rndtechnosoft_departments?.id;
-          return empDeptId === departmentId || (departmentId === 'unassigned' && !empDeptId);
-        })
-      : employees;
+    // Department and search (which includes the role, held on the current employment) are matched here.
+    const inDepartment = employees.filter((e) => {
+      if (!matchesEmployeeSearch(e, search)) return false;
+      if (!departmentId) return true;
+      const empDeptId = e.rndtechnosoft_employee_employments[0]?.rndtechnosoft_departments?.id;
+      return empDeptId === departmentId || (departmentId === 'unassigned' && !empDeptId);
+    });
 
     // The status filter runs before paging, so every page holds only matching people.
     let filteredEmployees = inDepartment;
@@ -1841,21 +1846,13 @@ export class AttendanceService {
       where: {
         tenant_id: tenantId,
         employee_status: 'ACTIVE',
-        ...(search
-          ? {
-              OR: [
-                { first_name: { contains: search, mode: 'insensitive' } },
-                { last_name: { contains: search, mode: 'insensitive' } },
-                { employee_code: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
       },
       select: {
         id: true,
         employee_code: true,
         first_name: true,
         last_name: true,
+        work_email: true,
         rndtechnosoft_employee_employments: {
           orderBy: { effective_from: 'desc' },
           take: 1,
@@ -1868,12 +1865,12 @@ export class AttendanceService {
       orderBy: { employee_code: 'asc' },
     });
 
-    const filteredEmployees = departmentId
-      ? employees.filter((e) => {
-          const dId = e.rndtechnosoft_employee_employments[0]?.rndtechnosoft_departments?.id;
-          return dId === departmentId || (departmentId === 'unassigned' && !dId);
-        })
-      : employees;
+    const filteredEmployees = employees.filter((e) => {
+      if (!matchesEmployeeSearch(e, search)) return false;
+      if (!departmentId) return true;
+      const dId = e.rndtechnosoft_employee_employments[0]?.rndtechnosoft_departments?.id;
+      return dId === departmentId || (departmentId === 'unassigned' && !dId);
+    });
 
     const allEmpIds = filteredEmployees.map((e) => e.id);
 

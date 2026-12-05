@@ -92,4 +92,53 @@ describe('attendance filters', () => {
     act(() => root.unmount());
     expect(window.location.pathname + window.location.search).toBe('/employees?tab=x');
   });
+
+  it('loads the next page of employees on request, adding to the list', async () => {
+    window.history.replaceState({}, '', '/attendance');
+    const person = (n: number) => ({ employeeId: `e${n}`, fullName: `Person ${n}` });
+    const list = vi.mocked(attendanceApi.getEmployeeDayList);
+    list.mockImplementation(async (p) => (p?.page === 2
+      ? { total: 102, page: 2, limit: 100, items: [person(101), person(102)] }
+      : { total: 102, page: 1, limit: 100, items: Array.from({ length: 100 }, (_, i) => person(i + 1)) }) as never);
+    await act(async () => root.render(<AttendanceModule />));
+    await flush();
+    expect(container.textContent).toContain('Showing 100 of 102 employees');
+
+    await act(async () => ([...container.querySelectorAll('button')].find((b) => b.textContent === 'Load 2 more') as HTMLButtonElement).click());
+    await flush();
+    expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ page: 2, limit: 100, date: today() });
+    expect(container.textContent).toContain('Showing 102 of 102 employees');
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent?.startsWith('Load '))).toBe(false);
+    list.mockImplementation(async () => ({ items: [] }) as never);
+    act(() => root.unmount());
+  });
+
+  it('searches once typing pauses, not on every key, and clears at once', async () => {
+    window.history.replaceState({}, '', '/attendance');
+    await act(async () => root.render(<AttendanceModule />));
+    await flush();
+    const list = vi.mocked(attendanceApi.getEmployeeDayList);
+    const before = list.mock.calls.length;
+    const box = container.querySelector('input[type=search]') as HTMLInputElement;
+    for (const value of ['d', 'de', 'des']) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(box, value);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    await flush();
+    expect(list.mock.calls.length).toBe(before);
+    expect(box.value).toBe('des');
+
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+    await flush();
+    expect(list.mock.calls.length).toBe(before + 1);
+    expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ search: 'des' });
+
+    await act(async () => (container.querySelector('button[aria-label="Clear search"]') as HTMLButtonElement).click());
+    await flush();
+    expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ search: '' });
+    expect(box.value).toBe('');
+    act(() => root.unmount());
+  });
 });
