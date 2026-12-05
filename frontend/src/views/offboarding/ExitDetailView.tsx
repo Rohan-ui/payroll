@@ -14,6 +14,7 @@ import { ExitDocumentsPanel } from './ExitDocumentsPanel';
 import { ExitEmailsPanel } from './ExitEmailsPanel';
 import { ChecklistItemDialog } from './ChecklistItemDialog';
 import { ExitInterviewPanel } from './ExitInterviewPanel';
+import { ExitFormsPanel } from './ExitFormsPanel';
 import { AssetsPanel } from '../employee/AssetsPanel';
 import { assetsApi } from '../../api/assets.api';
 
@@ -257,6 +258,8 @@ export const ExitDetailView: React.FC<{ id: string; onBack: () => void; onChange
       {(exit.status === 'IN_PROGRESS' || exit.status === 'COMPLETED') && (
         <ExitInterviewPanel exit={exit} canRecord={canManage} onSave={async (input) => changed(await offboardingApi.saveInterview(id, input), 'Exit interview saved')} onChanged={changed} />
       )}
+
+      {canManage && exit.status !== 'WITHDRAWN' && exit.status !== 'CANCELLED' && <ExitFormsPanel separationId={exit.id} canSend />}
 
       <ExitEmailsPanel separationId={exit.id} refreshKey={exit} />
 

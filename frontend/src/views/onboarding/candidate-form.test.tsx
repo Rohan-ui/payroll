@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseOption } from '../../test-support/search-select';
 
 /**
  * The candidate information form (API stubbed): the candidate's own page
@@ -82,6 +83,30 @@ const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) =
 });
 const check = async (text: string) => click([...document.querySelectorAll('label')].find((l) => l.textContent?.includes(text))?.querySelector('input') as HTMLInputElement);
 const alert = () => document.querySelector('[role=alert]')?.textContent;
+/** A yes / no pill by its question, read without the required mark. */
+const radio = (question: string, answer: 'Yes' | 'No') =>
+  [...document.querySelectorAll('fieldset')].find((f) => f.querySelector('legend')?.textContent?.replace(/\s*\*.*$/, '') === question)
+    ?.querySelectorAll('label').values().find((l) => l.textContent === answer)?.querySelector('input') as HTMLInputElement;
+const choose = async (text: string) => click([...document.querySelectorAll('label')].find((l) => l.textContent?.startsWith(text))?.querySelector('input[type=radio]') as HTMLInputElement);
+/** Everything every candidate must give, except the fresher / experienced part. */
+const fillRequired = async () => {
+  await type(inputs('Date of birth')[0], '1996-04-12');
+  await chooseOption(inputs('Gender')[0], 'Male');
+  await chooseOption(inputs('Marital status')[0], 'Single');
+  await type(inputs('Current location')[0], 'Pune');
+  await type(inputs('Address line 1')[0], '12 MG Road');
+  await type(inputs('City')[0], 'Pune');
+  await type(inputs('State')[0], 'Maharashtra');
+  await type(inputs('PIN / postal code')[0], '411001');
+  for (const q of ['Do you have a history of any major illness?', 'Do you smoke?', 'Do you consume alcohol?', 'Are you differently abled?', 'Do you have a police record?', 'Academic gap?']) await click(radio(q, 'No'));
+  await check('Speak English');
+  await type(inputs('Degree (Graduation)')[0], 'B.Com');
+  await type(inputs('School / college (Graduation)')[0], 'Symbiosis');
+  await type(inputs('Month & year of passing (Graduation)')[0], '2017-05');
+  await type(inputs('Name')[0], 'Meera Mehta');
+  await type(inputs('Relationship')[0], 'Mother');
+  await type(inputs('Phone')[0], '+91 98000 22222');
+};
 
 describe('candidate’s own form', () => {
   it('opens with what the company already knows and its message', async () => {
@@ -105,77 +130,92 @@ describe('candidate’s own form', () => {
     expect(document.activeElement).toBe(inputs('Date of birth')[0]);
   });
 
-  it('sends exactly what was entered and shows the end state', async () => {
+  it('sends exactly what a fresher entered and shows the end state', async () => {
     await render(<PublicCandidateFormView token={TOKEN} />);
-    await type(inputs('Date of birth')[0], '1996-04-12');
-    await type(inputs('Address line 1')[0], '12 MG Road');
-    await type(inputs('City')[0], 'Pune');
-    await type(inputs('Degree (Graduation)')[0], 'B.Com');
-    await type(inputs('School / college (Graduation)')[0], 'Symbiosis');
-    await type(inputs('Name')[0], 'Meera Mehta');
-    await type(inputs('Phone')[0], '+91 98000 22222');
+    await fillRequired();
+    await choose('Fresher');
+    // A fresher is not asked for job history or current pay.
+    expect(inputs('Organisation')).toHaveLength(0);
+    expect(inputs('Current fixed salary')).toHaveLength(0);
+    await type(inputs('Expected salary')[0], '360000');
+    await type(inputs('Relevant skills')[0], 'Excel');
     await check('I confirm');
     await click(button('Submit my details'));
     const sent = calls.find((c) => c.method === 'POST')!.body;
     expect(sent).toEqual({
-      fullName: 'Arjun Mehta', dateOfBirth: '1996-04-12', phone: '+91 98000 11111',
-      currentAddress: { addressLine1: '12 MG Road', city: 'Pune', countryCode: 'IN' },
-      languages: [], education: [{ qualification: 'B.Com', institution: 'Symbiosis', level: 'GRADUATION' }], experience: [],
-      emergencyContactName: 'Meera Mehta', emergencyContactPhone: '+91 98000 22222', references: [], confirmed: true,
+      fullName: 'Arjun Mehta', dateOfBirth: '1996-04-12', genderCode: 'MALE', maritalStatus: 'SINGLE', currentLocation: 'Pune', phone: '+91 98000 11111',
+      currentAddress: { addressLine1: '12 MG Road', city: 'Pune', stateRegion: 'Maharashtra', postalCode: '411001', countryCode: 'IN' },
+      hasMajorIllness: false, isSmoker: false, isAlcoholConsumer: false, isDifferentlyAbled: false, hasPoliceRecord: false,
+      languages: [{ name: 'English', canSpeak: true, canRead: false, canWrite: false }],
+      education: [{ qualification: 'B.Com', institution: 'Symbiosis', level: 'GRADUATION', passingYear: 2017, passingMonth: 5 }], hasAcademicGap: false,
+      experienceLevel: 'FRESHER', experience: [], expectedSalary: '360000', skills: 'Excel',
+      emergencyContactName: 'Meera Mehta', emergencyContactRelationship: 'Mother', emergencyContactPhone: '+91 98000 22222', references: [], confirmed: true,
     });
     expect(document.body.textContent).toContain('Thank you, your details have been sent');
   });
 
+  it('requires the experience details from an experienced candidate', async () => {
+    await render(<PublicCandidateFormView token={TOKEN} />);
+    await fillRequired();
+    await check('I confirm');
+    await click(button('Submit my details'));
+    expect(alert()).toBe('Say whether you are a fresher or have work experience.');
+
+    await choose('Experienced');
+    await type(inputs('Expected salary')[0], '720000');
+    await type(inputs('Relevant skills')[0], 'Tally, GST');
+    await click(button('Submit my details'));
+    expect(alert()).toBe('Enter your total experience in years, like 4 or 4.5.');
+    await type(inputs('Total experience')[0], '5.5');
+    await type(inputs('Notice period')[0], '30');
+    await type(inputs('Current fixed salary')[0], '5,40,000');
+    await click(button('Submit my details'));
+    expect(alert()).toBe('Add your present or last job.');
+    expect(inputs('Organisation')[0].getAttribute('aria-invalid')).toBe('true');
+    await type(inputs('Organisation')[0], 'Ledger & Co');
+    await type(inputs('Designation')[0], 'Accountant');
+    await click(button('Submit my details'));
+    expect(alert()).toBe('Each job needs its start and end month, or tick “I work here now”.');
+    await type(inputs('From (month, year)')[0], '2022-07');
+    await type(inputs('Reason for leaving')[0], 'Growth');
+    // A salary with commas is refused here, with what to type instead.
+    await click(button('Submit my details'));
+    expect(alert()).toBe('Enter salaries as numbers like 540000, without commas.');
+    await type(inputs('Current fixed salary')[0], '540000');
+    await click(button('Submit my details'));
+
+    const sent = calls.find((c) => c.method === 'POST')!.body;
+    expect(sent).toMatchObject({
+      experienceLevel: 'EXPERIENCED', totalExperienceYears: '5.5', noticePeriodDays: 30, currentFixedSalary: '540000', expectedSalary: '720000',
+      experience: [{ companyName: 'Ledger & Co', designation: 'Accountant', startDate: '2022-07-01', isCurrent: true, leavingReason: 'Growth' }],
+    });
+  });
+
   it('lays out the walk-in interview form and sends its answers exactly', async () => {
     await render(<PublicCandidateFormView token={TOKEN} />);
-    const radio = (question: string, answer: 'Yes' | 'No') =>
-      [...document.querySelectorAll('fieldset')].find((f) => f.querySelector('legend')?.textContent === question)
-        ?.querySelectorAll('label').values().find((l) => l.textContent === answer)?.querySelector('input') as HTMLInputElement;
     expect(document.body.textContent).toContain('Walk-in interview application form');
     expect(document.body.textContent).toContain('Position applied');
     for (const row of ['10th', '12th', 'Graduation', 'Post graduation', 'Any other']) expect(inputs(`Degree (${row})`)).toHaveLength(1);
-
-    await type(inputs('Date of birth')[0], '1996-04-12');
+    await fillRequired();
     await type(inputs('Native place')[0], 'Nashik');
-    await type(inputs('Current location')[0], 'Pune');
     await check('Same as mobile number');
-    await type(inputs('Address line 1')[0], '12 MG Road');
-    await type(inputs('City')[0], 'Pune');
-    await click(radio('Do you smoke?', 'No'));
-    await click(radio('Do you have a police record?', 'No'));
-    await check('Speak English');
     await check('Write English');
     await type(inputs('School / college (10th)')[0], 'St. Mary');
     await type(inputs('Month & year of passing (10th)')[0], '2012-03');
     await type(inputs('Attempts (10th)')[0], '1');
     await type(inputs('Percentage (10th)')[0], '81');
-    await click(radio('Academic gap?', 'No'));
-    await type(inputs('Organisation')[0], 'Ledger & Co');
-    await type(inputs('Designation')[0], 'Accountant');
-    await type(inputs('From (month, year)')[0], '2022-07');
-    await type(inputs('Reason for leaving')[0], 'Growth');
-    await type(inputs('Fixed salary')[0], '5,40,000');
-    await type(inputs('Name')[0], 'Meera Mehta');
-    await type(inputs('Phone')[0], '+91 98000 22222');
+    await choose('Fresher');
+    await type(inputs('Expected salary')[0], '360000');
+    await type(inputs('Relevant skills')[0], 'Excel');
     await check('I confirm');
-
-    // A salary with commas is refused here, with what to type instead.
-    await click(button('Submit my details'));
-    expect(alert()).toBe('Enter salaries as numbers like 540000, without commas.');
-    await type(inputs('Fixed salary')[0], '540000');
     await click(button('Submit my details'));
 
     const sent = calls.find((c) => c.method === 'POST')!.body;
     expect(sent).toMatchObject({
       nativePlace: 'Nashik', currentLocation: 'Pune', whatsappPhone: '+91 98000 11111', isSmoker: false, hasPoliceRecord: false, hasAcademicGap: false,
       languages: [{ name: 'English', canSpeak: true, canRead: false, canWrite: true }],
-      education: [{ qualification: '10th', institution: 'St. Mary', level: 'TENTH', passingYear: 2012, passingMonth: 3, attempts: 1, score: '81' }],
-      experience: [{ companyName: 'Ledger & Co', designation: 'Accountant', startDate: '2022-07-01', isCurrent: true, leavingReason: 'Growth' }],
-      currentFixedSalary: '540000',
+      education: [{ qualification: '10th', institution: 'St. Mary', level: 'TENTH', passingYear: 2012, passingMonth: 3, attempts: 1, score: '81' }, { qualification: 'B.Com' }],
     });
-    // Questions left unanswered are not sent as "no".
-    expect(sent).not.toHaveProperty('hasMajorIllness');
-    expect(sent).not.toHaveProperty('isAlcoholConsumer');
   });
 
   it('uploads a requested document and shows it as uploaded', async () => {
@@ -192,13 +232,10 @@ describe('candidate’s own form', () => {
   it('explains a used link instead of the form', async () => {
     submitStatus = 410;
     await render(<PublicCandidateFormView token={TOKEN} />);
-    await type(inputs('Date of birth')[0], '1996-04-12');
-    await type(inputs('Address line 1')[0], '1 Road');
-    await type(inputs('City')[0], 'Pune');
-    await type(inputs('Degree (Graduation)')[0], 'B.Com');
-    await type(inputs('School / college (Graduation)')[0], 'X');
-    await type(inputs('Name')[0], 'Meera');
-    await type(inputs('Phone')[0], '98000 22222');
+    await fillRequired();
+    await choose('Fresher');
+    await type(inputs('Expected salary')[0], '360000');
+    await type(inputs('Relevant skills')[0], 'Excel');
     await check('I confirm');
     await click(button('Submit my details'));
     expect(document.querySelector('h1')?.textContent).toBe("This form can't be opened");

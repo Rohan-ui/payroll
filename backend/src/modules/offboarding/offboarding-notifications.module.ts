@@ -8,6 +8,6 @@ import { OffboardingNotificationsService } from './offboarding-notifications.ser
 @Module({
   imports: [MailModule, GmailModule],
   providers: [OnboardingMailerService, OffboardingNotificationsService],
-  exports: [OffboardingNotificationsService],
+  exports: [OffboardingNotificationsService, OnboardingMailerService],
 })
 export class OffboardingNotificationsModule {}

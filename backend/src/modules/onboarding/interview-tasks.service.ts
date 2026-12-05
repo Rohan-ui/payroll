@@ -114,6 +114,49 @@ export class InterviewTasksService {
     return this.templateOut(row);
   }
 
+  /** Attaches (or replaces) the template's brief. Tasks already sent keep the brief they were sent with. */
+  async attachBrief(tenantId: string, id: string, file: UploadedTaskFile | undefined, actor: AuthenticatedTenantUser) {
+    const template = await this.templateOr404(tenantId, id);
+    if (!file) throw new BadRequestException('Choose a file to attach.');
+    if (file.size > MAX_FILE_BYTES) throw new BadRequestException('The file is larger than 10 MB.');
+    const kind = sniffTaskFile(file.buffer, file.originalname);
+    if (!kind) throw new BadRequestException('Attach a PDF, image (JPG or PNG), Word, Excel, PowerPoint or ZIP file.');
+    const saved = await this.storage.save(tenantId, 'task-briefs', file.buffer, kind.extension);
+    const row = await this.prisma.rndtechnosoft_interview_task_templates.update({
+      where: { tenant_id_id: { tenant_id: tenantId, id: template.id } },
+      data: {
+        brief_storage_key: saved.key, brief_file_name: safeFilename(file.originalname, kind.extension, 'brief'), brief_content_type: kind.contentType,
+        brief_size_bytes: file.size, brief_sha256: saved.sha256, updated_at: new Date(),
+      },
+    });
+    await this.audit.log({ tenantId, actorUserId: actor.userId, actorTenantMemberId: actor.tenantMemberId, actionCode: 'INTERVIEW_TASK_TEMPLATE_BRIEF_ATTACHED', entityType: 'INTERVIEW_TASK_TEMPLATE', entityId: template.id, newValues: { fileName: row.brief_file_name, sizeBytes: file.size } });
+    return this.templateOut(row);
+  }
+
+  async removeBrief(tenantId: string, id: string, actor: AuthenticatedTenantUser) {
+    const template = await this.templateOr404(tenantId, id);
+    if (!template.brief_storage_key) return this.templateOut(template);
+    // The stored file stays: tasks already sent may still point at it.
+    const row = await this.prisma.rndtechnosoft_interview_task_templates.update({
+      where: { tenant_id_id: { tenant_id: tenantId, id: template.id } },
+      data: { brief_storage_key: null, brief_file_name: null, brief_content_type: null, brief_size_bytes: null, brief_sha256: null, updated_at: new Date() },
+    });
+    await this.audit.log({ tenantId, actorUserId: actor.userId, actorTenantMemberId: actor.tenantMemberId, actionCode: 'INTERVIEW_TASK_TEMPLATE_BRIEF_REMOVED', entityType: 'INTERVIEW_TASK_TEMPLATE', entityId: template.id, oldValues: { fileName: template.brief_file_name } });
+    return this.templateOut(row);
+  }
+
+  async templateBrief(tenantId: string, id: string) {
+    const template = await this.templateOr404(tenantId, id);
+    if (!template.brief_storage_key) throw new NotFoundException('This template has no brief attached.');
+    return { bytes: await this.storage.read(tenantId, template.brief_storage_key), contentType: template.brief_content_type ?? 'application/octet-stream', filename: template.brief_file_name ?? 'brief' };
+  }
+
+  async taskBrief(tenantId: string, taskId: string) {
+    const task = await this.taskOr404(tenantId, taskId);
+    if (!task.brief_storage_key) throw new NotFoundException('This task has no brief attached.');
+    return { bytes: await this.storage.read(tenantId, task.brief_storage_key), contentType: task.brief_content_type ?? 'application/octet-stream', filename: task.brief_file_name ?? 'brief' };
+  }
+
   // ── Tasks on a candidate ─────────────────────────────────────
 
   async listForCandidate(tenantId: string, candidateId: string) {
@@ -149,6 +192,8 @@ export class InterviewTasksService {
           id: taskId, tenant_id: tenantId, candidate_id: id, template_id: template.id, task_title: template.task_title, instructions: template.instructions,
           allows_file: template.allows_file, allows_link: template.allows_link, allows_text: template.allows_text, due_at: due, task_status: 'SENT',
           sent_by_tenant_member_id: actor.tenantMemberId,
+          brief_storage_key: template.brief_storage_key, brief_file_name: template.brief_file_name, brief_content_type: template.brief_content_type,
+          brief_size_bytes: template.brief_size_bytes, brief_sha256: template.brief_sha256,
         },
       });
       await this.candidates.recordEvent(tx, tenantId, id, { type: 'TASK_SENT', summary: `Task sent: ${template.task_title}`, actorMemberId: actor.tenantMemberId, metadata: { taskId, dueAt: due.toISOString() } });
@@ -229,11 +274,19 @@ export class InterviewTasksService {
       instructions: task.instructions,
       dueAt: task.due_at.toISOString(),
       allows: { file: task.allows_file, link: task.allows_link, text: task.allows_text },
+      brief: task.brief_file_name ? { name: task.brief_file_name, sizeBytes: task.brief_size_bytes } : null,
       // Reviews are internal: the candidate only sees that it was received.
       state: submitted ? 'SUBMITTED' : task.due_at <= new Date() ? 'CLOSED' : 'OPEN',
       submittedAt: task.submitted_at?.toISOString() ?? null,
       maxFileBytes: MAX_FILE_BYTES,
     };
+  }
+
+  /** The brief sent with the task, for the candidate to download while the link works. */
+  async publicBrief(token: string, meta: ResponseMeta) {
+    const task = await this.byToken(token, meta);
+    if (!task.brief_storage_key) throw new NotFoundException('This task has no brief attached.');
+    return { bytes: await this.storage.read(task.tenant_id, task.brief_storage_key), contentType: task.brief_content_type ?? 'application/octet-stream', filename: task.brief_file_name ?? 'brief' };
   }
 
   /** The candidate's one answer, accepted only before the deadline and in the forms the task allows. */
@@ -283,6 +336,13 @@ export class InterviewTasksService {
 
   private assertAnswerAllowed(dto: SaveTaskTemplateDto) {
     if (!dto.allowsFile && !dto.allowsLink && !dto.allowsText) throw new BadRequestException('Allow at least one way to answer: a file, a link or written text.');
+  }
+
+  private async templateOr404(tenantId: string, id: string) {
+    if (!UUID.test(id)) throw new NotFoundException('Task template not found.');
+    const template = await this.prisma.rndtechnosoft_interview_task_templates.findFirst({ where: { tenant_id: tenantId, id } });
+    if (!template) throw new NotFoundException('Task template not found.');
+    return template;
   }
 
   private async taskOr404(tenantId: string, taskId: string) {
@@ -358,6 +418,7 @@ export class InterviewTasksService {
     return {
       id: t.id, title: t.task_title, instructions: t.instructions, durationHours: t.duration_hours,
       allowsFile: t.allows_file, allowsLink: t.allows_link, allowsText: t.allows_text, status: t.template_status as 'ACTIVE' | 'ARCHIVED', updatedAt: t.updated_at.toISOString(),
+      brief: t.brief_file_name ? { name: t.brief_file_name, sizeBytes: t.brief_size_bytes, contentType: t.brief_content_type } : null,
     };
   }
 
@@ -366,6 +427,7 @@ export class InterviewTasksService {
     return {
       id: t.id, candidateId: t.candidate_id, templateId: t.template_id, title: t.task_title, instructions: t.instructions,
       allows: { file: t.allows_file, link: t.allows_link, text: t.allows_text },
+      brief: t.brief_file_name ? { name: t.brief_file_name, sizeBytes: t.brief_size_bytes } : null,
       status: (overdue ? 'OVERDUE' : t.task_status) as 'SENT' | 'OVERDUE' | 'SUBMITTED' | 'REVIEWED' | 'CANCELLED',
       dueAt: t.due_at.toISOString(),
       emailed: Boolean(t.sent_at),

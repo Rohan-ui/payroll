@@ -33,11 +33,11 @@ export class FormAddressDto {
   @IsString() @MinLength(1, { message: 'City is required.' }) @MaxLength(120)
   city!: string;
 
-  @IsOptional() @IsString() @MaxLength(120)
-  stateRegion?: string;
+  @IsString() @MinLength(1, { message: 'State is required.' }) @MaxLength(120)
+  stateRegion!: string;
 
-  @IsOptional() @IsString() @MaxLength(24)
-  postalCode?: string;
+  @IsString() @MinLength(3, { message: 'PIN / postal code is required.' }) @MaxLength(24)
+  postalCode!: string;
 
   @Matches(/^[A-Z]{2}$/, { message: 'Country must be a two-letter code such as IN.' })
   countryCode!: string;
@@ -53,8 +53,8 @@ export class FormEducationDto {
   @IsOptional() @IsString() @MaxLength(200)
   university?: string;
 
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1950) @Max(2100)
-  passingYear?: number;
+  @Type(() => Number) @IsInt({ message: 'Each education row needs its year of passing.' }) @Min(1950) @Max(2100)
+  passingYear!: number;
 
   @IsOptional() @IsString() @MaxLength(32)
   score?: string;
@@ -139,8 +139,12 @@ export class SubmitCandidateFormDto {
   @IsISO8601(DATE, { message: 'Enter your date of birth.' })
   dateOfBirth!: string;
 
-  @IsOptional() @IsIn(['MALE', 'FEMALE', 'OTHER', 'UNDISCLOSED'])
-  genderCode?: string;
+  @IsIn(['MALE', 'FEMALE', 'OTHER', 'UNDISCLOSED'], { message: 'Choose your gender, or Prefer not to say.' })
+  genderCode!: string;
+
+  /** A fresher has no job history; an experienced candidate must give it. */
+  @IsIn(['FRESHER', 'EXPERIENCED'], { message: 'Say whether you are a fresher or have work experience.' })
+  experienceLevel!: 'FRESHER' | 'EXPERIENCED';
 
   @Matches(PHONE, { message: PHONE_MESSAGE })
   phone!: string;
@@ -163,8 +167,8 @@ export class SubmitCandidateFormDto {
   @IsOptional() @IsNumberString({ no_symbols: false }, { message: 'Total experience must be a number of years.' }) @MaxLength(5)
   totalExperienceYears?: string;
 
-  @IsOptional() @IsNumberString({ no_symbols: false }, { message: 'Expected salary must be a number.' }) @MaxLength(16)
-  expectedSalary?: string;
+  @Matches(AMOUNT, { message: 'Enter your expected salary as a number like 720000, without commas.' })
+  expectedSalary!: string;
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(365)
   noticePeriodDays?: number;
@@ -172,14 +176,14 @@ export class SubmitCandidateFormDto {
   @IsOptional() @IsISO8601(DATE)
   lastWorkingDate?: string;
 
-  @IsOptional() @IsString() @MaxLength(2000)
-  skills?: string;
+  @IsString() @MinLength(2, { message: 'List your relevant skills.' }) @MaxLength(2000)
+  skills!: string;
 
   @IsString() @MinLength(1, { message: 'Emergency contact name is required.' }) @MaxLength(160)
   emergencyContactName!: string;
 
-  @IsOptional() @IsString() @MaxLength(64)
-  emergencyContactRelationship?: string;
+  @IsString() @MinLength(2, { message: 'Say how your emergency contact is related to you.' }) @MaxLength(64)
+  emergencyContactRelationship!: string;
 
   @Matches(PHONE, { message: PHONE_MESSAGE })
   emergencyContactPhone!: string;
@@ -190,31 +194,31 @@ export class SubmitCandidateFormDto {
   @IsOptional() @IsString() @MaxLength(2000)
   additionalInformation?: string;
 
-  // ── The walk-in interview form: optional, so older links keep working ──
+  // ── The walk-in interview form ──
 
-  @IsOptional() @IsIn(MARITAL_STATUSES)
-  maritalStatus?: (typeof MARITAL_STATUSES)[number];
+  @IsIn(MARITAL_STATUSES, { message: 'Choose your marital status, or Prefer not to say.' })
+  maritalStatus!: (typeof MARITAL_STATUSES)[number];
 
   @IsOptional() @IsString() @MaxLength(120)
   nativePlace?: string;
 
-  @IsOptional() @IsString() @MaxLength(120)
-  currentLocation?: string;
+  @IsString() @MinLength(2, { message: 'Enter the city you live in now.' }) @MaxLength(120)
+  currentLocation!: string;
 
   @IsOptional() @Matches(PHONE, { message: PHONE_MESSAGE })
   whatsappPhone?: string;
 
-  @IsOptional() @IsBoolean() hasMajorIllness?: boolean;
-  @IsOptional() @IsBoolean() isSmoker?: boolean;
-  @IsOptional() @IsBoolean() isAlcoholConsumer?: boolean;
-  @IsOptional() @IsBoolean() isDifferentlyAbled?: boolean;
-  @IsOptional() @IsBoolean() hasPoliceRecord?: boolean;
+  @IsBoolean({ message: 'Answer every health and declaration question.' }) hasMajorIllness!: boolean;
+  @IsBoolean({ message: 'Answer every health and declaration question.' }) isSmoker!: boolean;
+  @IsBoolean({ message: 'Answer every health and declaration question.' }) isAlcoholConsumer!: boolean;
+  @IsBoolean({ message: 'Answer every health and declaration question.' }) isDifferentlyAbled!: boolean;
+  @IsBoolean({ message: 'Answer every health and declaration question.' }) hasPoliceRecord!: boolean;
 
   @IsOptional() @ValidateNested({ each: true }) @Type(() => FormLanguageDto) @ArrayMaxSize(10)
   languages?: FormLanguageDto[];
 
-  @IsOptional() @IsBoolean()
-  hasAcademicGap?: boolean;
+  @IsBoolean({ message: 'Say whether you have an academic gap.' })
+  hasAcademicGap!: boolean;
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(99)
   backlogCount?: number;

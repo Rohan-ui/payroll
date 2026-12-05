@@ -503,8 +503,10 @@ export interface TaskTemplate {
   allowsText: boolean;
   status: 'ACTIVE' | 'ARCHIVED';
   updatedAt: string;
+  /** A file HR attached for the candidate, such as the assignment as a PDF. */
+  brief: { name: string; sizeBytes: number | null; contentType: string | null } | null;
 }
-export type TaskTemplateInput = Omit<TaskTemplate, 'id' | 'updatedAt' | 'status'> & { status?: TaskTemplate['status'] };
+export type TaskTemplateInput = Omit<TaskTemplate, 'id' | 'updatedAt' | 'status' | 'brief'> & { status?: TaskTemplate['status'] };
 
 export type CandidateTaskStatus = 'SENT' | 'OVERDUE' | 'SUBMITTED' | 'REVIEWED' | 'CANCELLED';
 export interface CandidateTask {
@@ -514,6 +516,8 @@ export interface CandidateTask {
   title: string;
   instructions: string;
   allows: { file: boolean; link: boolean; text: boolean };
+  /** The template's brief as it was when the task was sent. */
+  brief: { name: string; sizeBytes: number | null } | null;
   status: CandidateTaskStatus;
   dueAt: string;
   /** False when the email with the link could not go out; it can be sent again. */
@@ -977,6 +981,10 @@ export const onboardingApi = {
   cancelTask: (taskId: string, reason: string) => apiClient.post<Envelope<CandidateTask>>(`${BASE}/tasks/${taskId}/cancel`, { reason }).then((r) => r.data),
   reviewTask: (taskId: string, input: { rating: number; notes?: string }) => apiClient.post<Envelope<CandidateTask>>(`${BASE}/tasks/${taskId}/review`, input).then((r) => r.data),
   taskFileUrl: (taskId: string) => `/api/v1${BASE}/tasks/${taskId}/file`,
+  taskBriefUrl: (taskId: string) => `/api/v1${BASE}/tasks/${taskId}/brief`,
+  attachTaskBrief: (templateId: string, file: File) => uploadForm<TaskTemplate>(`${BASE}/task-templates/${templateId}/brief`, file),
+  removeTaskBrief: (templateId: string) => apiClient.delete<Envelope<TaskTemplate>>(`${BASE}/task-templates/${templateId}/brief`).then((r) => r.data),
+  downloadTemplateBrief: (templateId: string) => fetchFile(`/api/v1${BASE}/task-templates/${templateId}/brief?download=1`),
   /** Letters submitted for approval that the viewer may approve (not ones they submitted). */
   lettersAwaitingApproval: () =>
     apiClient.get<Envelope<LetterAwaitingApproval[]>>(`${BASE}/letter-documents/awaiting-approval`).then((r) => r.data),

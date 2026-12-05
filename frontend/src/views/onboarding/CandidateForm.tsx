@@ -28,6 +28,7 @@ const linkClass = 'inline-flex items-center gap-0.5 rounded text-[11px] font-sem
 
 /** Recruiter options for employees with no login carry this prefix; they can't be saved. */
 const NO_LOGIN = 'employee:';
+const TYPED_POSITION = 'typed:';
 
 export const CandidateForm: React.FC<Props> = ({ candidate, meta, onCancel, onSaved, onRefreshMeta }) => {
   const ids = useId();
@@ -69,7 +70,7 @@ export const CandidateForm: React.FC<Props> = ({ candidate, meta, onCancel, onSa
   const errors: Partial<Record<keyof CandidateInput, string>> = {};
   if (!values.fullName.trim()) errors.fullName = 'Enter the candidate’s full name.';
   if (!EMAIL.test(values.email.trim())) errors.email = 'Enter a valid email address.';
-  if (!values.appliedPosition.trim()) errors.appliedPosition = 'Enter the position applied for.';
+  if (!values.appliedPosition.trim()) errors.appliedPosition = 'Choose the position applied for.';
   if (values.expectedSalary && !MONEY.test(values.expectedSalary.trim())) errors.expectedSalary = 'Enter an amount like 1200000 or 1200000.50, without commas.';
   if (values.experienceYears && !YEARS.test(values.experienceYears.trim())) errors.experienceYears = 'Enter the years, like 4 or 4.5.';
   const recruiterWithoutLogin = values.recruiterMemberId.startsWith(NO_LOGIN)
@@ -229,13 +230,28 @@ export const CandidateForm: React.FC<Props> = ({ candidate, meta, onCancel, onSa
         {!isNew && <Cell label="Address" htmlFor={`${ids}-address`} span="full"><textarea {...field('address')} rows={2} maxLength={2000} /></Cell>}
       </FormSection>
 
-      <FormSection icon={<Briefcase className="h-4 w-4" aria-hidden="true" />} title="Role applied for" description="Departments, designations and employment types are managed in Settings.">
-        <Cell label="Position" htmlFor={`${ids}-appliedPosition`} required error={error('appliedPosition')} span="full"><input {...field('appliedPosition')} maxLength={160} placeholder="e.g. Senior Accountant" /></Cell>
+      <FormSection icon={<Briefcase className="h-4 w-4" aria-hidden="true" />} title="Role applied for" description="Positions, departments and employment types are managed in Settings.">
+        <Cell label="Position" htmlFor={`${ids}-appliedPosition`} required error={error('appliedPosition')} extra={orgSettingsLink} span="full"
+          hint={meta && meta.designations.length === 0 ? 'No positions yet. Add designations in Settings → Departments & designations.' : 'Positions are the designations set up in Settings.'}>
+          <SearchSelect
+            {...pick('appliedPosition')}
+            value={values.designationId || (values.appliedPosition ? TYPED_POSITION : '')}
+            onChange={(next) => setValues((v) => (next === TYPED_POSITION ? v : { ...v, designationId: next, appliedPosition: meta?.designations.find((d) => d.id === next)?.name ?? '' }))}
+            clearable={false}
+            placeholder="Choose a position"
+            searchPlaceholder="Search positions"
+            options={[
+              ...named(meta?.designations),
+              // A position typed before positions came from Settings, or since archived, stays until another is chosen.
+              ...(candidate?.appliedPosition && !meta?.designations.some((d) => d.id === candidate.designationId)
+                ? [{ value: candidate.designationId || TYPED_POSITION, label: candidate.appliedPosition, hint: 'Not among the current positions' }]
+                : []),
+            ]}
+            emptyText="No position matches"
+          />
+        </Cell>
         <Cell label="Department" htmlFor={`${ids}-departmentId`} extra={orgSettingsLink} hint={meta && meta.departments.length === 0 ? 'No departments yet. Add them in Settings → Departments & designations.' : undefined}>
           <SearchSelect {...pick('departmentId')} placeholder="Not decided" searchPlaceholder="Search departments" options={named(meta?.departments)} emptyText="No department matches" />
-        </Cell>
-        <Cell label="Designation" htmlFor={`${ids}-designationId`} extra={orgSettingsLink} hint={meta && meta.designations.length === 0 ? 'No designations yet. Add them in Settings → Departments & designations.' : undefined}>
-          <SearchSelect {...pick('designationId')} placeholder="Not decided" searchPlaceholder="Search designations" options={named(meta?.designations)} emptyText="No designation matches" />
         </Cell>
         <Cell
           label="Employment type"

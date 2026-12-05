@@ -1,5 +1,7 @@
 import React, { useId, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { Dialog } from '../../components/ui/Dialog';
+import { SearchSelect } from '../../components/ui/SearchSelect';
 import {
   onboardingApi,
   type CandidateInterview,
@@ -177,25 +179,42 @@ export const ScheduleInterviewDialog: React.FC<ScheduleProps> = ({ candidateId, 
         )}
         {!rescheduling && (
           <>
-            <fieldset className="sm:col-span-2">
-              <legend className={labelClass}>Interviewers *</legend>
+            <div className="sm:col-span-2">
+              <label htmlFor={`${ids}-interviewer`} className={labelClass}>Interviewers *</label>
               {meta && meta.members.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto p-2 rounded-lg border border-slate-200 dark:border-[#2B293E]">
-                  {meta.members.map((member) => (
-                    <label key={member.id} className="inline-flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={panel.includes(member.id)}
-                        onChange={(e) => setPanel((current) => (e.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id)))}
-                      />
-                      <span className="truncate">{member.name}</span>
-                    </label>
-                  ))}
-                </div>
+                <>
+                  <SearchSelect
+                    id={`${ids}-interviewer`}
+                    value=""
+                    onChange={(id) => id && setPanel((current) => (current.includes(id) ? current : [...current, id]))}
+                    clearable={false}
+                    placeholder={panel.length ? 'Add another interviewer' : 'Choose an interviewer'}
+                    searchPlaceholder="Search team members"
+                    options={meta.members.filter((m) => !panel.includes(m.id)).map((m) => ({ value: m.id, label: m.name, hint: m.email }))}
+                    emptyText={panel.length === meta.members.length ? 'Everyone is already on the panel' : 'No team member matches'}
+                    className={fieldClass}
+                  />
+                  {panel.length > 0 && (
+                    <ul aria-label="Chosen interviewers" className="mt-2 flex flex-wrap gap-1.5">
+                      {panel.map((id) => {
+                        const name = meta.members.find((m) => m.id === id)?.name ?? 'Team member';
+                        return (
+                          <li key={id} className="inline-flex items-center gap-1 rounded-full bg-teal-50 py-1 pl-3 pr-1 text-sm font-medium text-teal-900 ring-1 ring-teal-200 dark:bg-teal-950/40 dark:text-teal-100 dark:ring-teal-800/60">
+                            {name}
+                            <button type="button" onClick={() => setPanel((current) => current.filter((x) => x !== id))} aria-label={`Remove ${name}`}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-teal-100 dark:hover:bg-teal-900/60">
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
               ) : (
                 <p className="text-sm text-slate-500">No team members are available to choose.</p>
               )}
-            </fieldset>
+            </div>
             <div className="sm:col-span-2">
               <label htmlFor={`${ids}-instructions`} className={labelClass}>Instructions for the candidate (optional)</label>
               <textarea id={`${ids}-instructions`} rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={5000} className={fieldClass} />

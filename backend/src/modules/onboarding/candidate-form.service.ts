@@ -30,6 +30,24 @@ const text = (value: string | undefined) => value?.trim() || null;
  * an eligibility decision. Only the link token's digest is stored; it is
  * cleared once the form is submitted, so a link works exactly once.
  */
+/**
+ * What a submitted form still lacks that the DTO alone can't say: at least one
+ * language and one qualification, and job history exactly when the candidate
+ * says they have experience.
+ */
+export function formProblem(input: SubmitCandidateFormDto): string | null {
+  if (!(input.languages ?? []).some((l) => l.canSpeak || l.canRead || l.canWrite)) return 'Add at least one language you know.';
+  if (input.education.length === 0) return 'Add at least one qualification.';
+  if (input.experienceLevel === 'FRESHER') return input.experience.length > 0 ? 'A fresher has no job history: remove the jobs, or choose Experienced.' : null;
+  if (input.experience.length === 0) return 'Add your present or last job.';
+  const undated = input.experience.find((job) => !job.startDate || (!job.isCurrent && !job.endDate));
+  if (undated) return `Give the start and end month at ${undated.companyName}, or mark it as where you work now.`;
+  if (!input.totalExperienceYears || Number(input.totalExperienceYears) <= 0) return 'Enter your total experience in years.';
+  if (!input.currentFixedSalary) return 'Enter your current fixed salary.';
+  if (input.noticePeriodDays == null) return 'Enter your notice period in days (0 if you can join now).';
+  return null;
+}
+
 @Injectable()
 export class CandidateFormService {
   constructor(
@@ -166,6 +184,8 @@ export class CandidateFormService {
     if (new Set(languageNames).size !== languageNames.length) throw new BadRequestException('Each language can be listed once.');
     const levels = input.education.map((e) => e.level).filter((l) => l && l !== 'OTHER');
     if (new Set(levels).size !== levels.length) throw new BadRequestException('Each class (10th, 12th, graduation...) can be listed once; use "Any other" for more.');
+    const missing = formProblem(input);
+    if (missing) throw new BadRequestException(missing);
     const money = (v?: string) => (v ? new Prisma.Decimal(v) : null);
 
     await this.prisma.$transaction(async (tx) => {

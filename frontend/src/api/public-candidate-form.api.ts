@@ -62,6 +62,7 @@ export interface CandidateFormSubmission {
   permanentAddress?: FormAddress;
   education: FormEducation[];
   experience: FormExperience[];
+  experienceLevel: 'FRESHER' | 'EXPERIENCED';
   totalExperienceYears?: string;
   expectedSalary?: string;
   noticePeriodDays?: number;
