@@ -78,8 +78,23 @@ function clockTime(at: Date): string {
 }
 
 /** Today in India time, as YYYY-MM-DD. */
-function attendanceToday(now = new Date()): string {
+export function attendanceToday(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: ATTENDANCE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/** The day-status filters on the attendance list; LEAVE is paid or unpaid leave, LATE any late arrival. */
+export const DAY_FILTERS = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LEAVE', 'LATE'] as const;
+export type DayFilter = (typeof DAY_FILTERS)[number];
+
+/**
+ * Whether an employee's day matches a filter, counted the way the day's summary
+ * counts it: no record on a working day is absent, on a holiday or weekly off it is nothing.
+ */
+export function matchesDayFilter(record: { attendance_status: string; late_minutes: number } | undefined, filter: DayFilter, isDayOff: boolean): boolean {
+  if (!record) return filter === 'ABSENT' && !isDayOff;
+  if (filter === 'LATE') return record.late_minutes > 0;
+  if (filter === 'LEAVE') return record.attendance_status === 'PAID_LEAVE' || record.attendance_status === 'UNPAID_LEAVE';
+  return record.attendance_status === filter;
 }
 
 /** A working day with no record: absent once it has passed, FUTURE while it has not come yet. */
@@ -1589,8 +1604,10 @@ export class AttendanceService {
     search?: string,
     page = 1,
     limit = 50,
+    status?: DayFilter,
   ) {
     const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
+    if (isNaN(targetDate.getTime())) throw new BadRequestException('Invalid date format. Expected YYYY-MM-DD');
     const monthStr = dateStr.slice(0, 7);
     const [yearStr, monthNumStr] = monthStr.split('-');
     const year = parseInt(yearStr, 10);
@@ -1635,12 +1652,24 @@ export class AttendanceService {
     });
 
     // Filter by department in memory if departmentId provided
-    const filteredEmployees = departmentId
+    const inDepartment = departmentId
       ? employees.filter((e) => {
           const empDeptId = e.rndtechnosoft_employee_employments[0]?.rndtechnosoft_departments?.id;
           return empDeptId === departmentId || (departmentId === 'unassigned' && !empDeptId);
         })
       : employees;
+
+    // The status filter runs before paging, so every page holds only matching people.
+    let filteredEmployees = inDepartment;
+    if (status) {
+      const dayRecords = await this.prisma.rndtechnosoft_attendance_records.findMany({
+        where: { tenant_id: tenantId, employee_id: { in: inDepartment.map((e) => e.id) }, attendance_date: targetDate },
+        select: { employee_id: true, attendance_status: true, late_minutes: true },
+      });
+      const byEmployee = new Map(dayRecords.map((r) => [r.employee_id, r]));
+      const { isHoliday, isWeeklyOff } = await this.checkDateSpecial(tenantId, dateStr);
+      filteredEmployees = inDepartment.filter((e) => matchesDayFilter(byEmployee.get(e.id), status, isHoliday || isWeeklyOff));
+    }
 
     const total = filteredEmployees.length;
     const startIndex = (page - 1) * limit;
