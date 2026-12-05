@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { CosecRefreshNote, useCosecRefresh } from './CosecRefresh';
 import {
   CalendarDays,
@@ -75,6 +75,12 @@ const LAYOUT_OPTIONS: LayoutOption[] = [
   },
 ];
 
+/** How long typing must pause before the search runs. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+/** Employees per page of the day list; each row carries their month, so pages stay modest. */
+const DAY_LIST_PAGE_SIZE = 100;
+
 /** The query keys this page owns; removed when leaving it. */
 const ATTENDANCE_PARAMS = ['layout', 'date', 'dept', 'search', 'status', 'employeeId'];
 
@@ -150,6 +156,18 @@ export const AttendanceModule: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>(() => {
     return getInitialParam('search', '');
   });
+  // What is typed; the search runs on it once typing pauses, so each keystroke isn't a request.
+  const [searchInput, setSearchInput] = useState(searchQuery);
+  useEffect(() => {
+    if (searchInput === searchQuery) return;
+    const timer = window.setTimeout(() => setSearchQuery(searchInput), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, searchQuery]);
+  /** Sets the search at once (clearing it, going back), without waiting. */
+  const setSearchNow = (value: string) => {
+    setSearchInput(value);
+    setSearchQuery(value);
+  };
 
   // Day-status filter (applied by the server, before paging)
   const [statusFilter, setStatusFilter] = useState<DayFilter | undefined>(() => asDayFilter(getInitialParam('status', '')));
@@ -218,7 +236,7 @@ export const AttendanceModule: React.FC = () => {
       setSelectedDate(d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= getTodayStr() ? d : getTodayStr());
 
       setSelectedDeptId(params.get('dept') || undefined);
-      setSearchQuery(params.get('search') || '');
+      setSearchNow(params.get('search') || '');
       setStatusFilter(asDayFilter(params.get('status') || ''));
       setActiveEmployeeId(params.get('employeeId') || null);
     };
@@ -232,6 +250,12 @@ export const AttendanceModule: React.FC = () => {
   // -------------------------------------------------------------
   const [summaryData, setSummaryData] = useState<DepartmentSummaryResponse | null>(null);
   const [employeeDayList, setEmployeeDayList] = useState<EmployeeDayItem[]>([]);
+  const [dayListTotal, setDayListTotal] = useState(0);
+  const [dayListPage, setDayListPage] = useState(1);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  // Bumped on every fresh load, so a "load more" answer for old filters is dropped.
+  const listRequestRef = useRef(0);
   const [matrixData, setMatrixData] = useState<RosterMatrixResponse | null>(null);
   const [employeeMonthData, setEmployeeMonthData] = useState<EmployeeMonthResponse | null>(null);
   const [employeeYearData, setEmployeeYearData] = useState<EmployeeYearResponse | null>(null);
@@ -265,8 +289,10 @@ export const AttendanceModule: React.FC = () => {
 
   // Fetch Dashboard Data (Department summary, Day list, Roster matrix)
   const fetchDashboardData = useCallback(async () => {
+    const request = ++listRequestRef.current;
     setIsLoading(true);
     setError(null);
+    setLoadMoreError(null);
     try {
       const [sumRes, listRes, matrixRes] = await Promise.all([
         attendanceApi.getDepartmentSummary(selectedDate),
@@ -275,7 +301,7 @@ export const AttendanceModule: React.FC = () => {
           departmentId: selectedDeptId,
           search: searchQuery,
           status: statusFilter,
-          limit: 100,
+          limit: DAY_LIST_PAGE_SIZE,
         }),
         attendanceApi.getRosterMatrix({
           month: monthStr,
@@ -285,8 +311,11 @@ export const AttendanceModule: React.FC = () => {
         }),
       ]);
 
+      if (request !== listRequestRef.current) return;
       setSummaryData(sumRes);
       setEmployeeDayList(listRes.items || []);
+      setDayListTotal(listRes.total ?? (listRes.items || []).length);
+      setDayListPage(1);
       setMatrixData(matrixRes);
     } catch (err: any) {
       console.error('Failed to load attendance dashboard data:', err);
@@ -295,6 +324,33 @@ export const AttendanceModule: React.FC = () => {
       setIsLoading(false);
     }
   }, [selectedDate, selectedDeptId, searchQuery, statusFilter, monthStr, refreshTrigger]);
+
+  const loadMoreEmployees = async () => {
+    const request = listRequestRef.current;
+    setIsLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const next = await attendanceApi.getEmployeeDayList({
+        date: selectedDate,
+        departmentId: selectedDeptId,
+        search: searchQuery,
+        status: statusFilter,
+        page: dayListPage + 1,
+        limit: DAY_LIST_PAGE_SIZE,
+      });
+      if (request !== listRequestRef.current) return;
+      setEmployeeDayList((prev) => {
+        const seen = new Set(prev.map((e) => e.employeeId));
+        return [...prev, ...(next.items || []).filter((e) => !seen.has(e.employeeId))];
+      });
+      setDayListTotal(next.total);
+      setDayListPage((p) => p + 1);
+    } catch (err) {
+      if (request === listRequestRef.current) setLoadMoreError(err instanceof Error ? err.message : 'More employees could not be loaded.');
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   // Fetch Employee Detail Data (Month records + Year at a glance)
   const fetchEmployeeDetailData = useCallback(async () => {
@@ -355,7 +411,7 @@ export const AttendanceModule: React.FC = () => {
   const todayStr = getTodayStr();
   // The status counts follow the department picked; search narrows the list only.
   const statusCounts = selectedDeptId ? summaryData?.departments.find((d) => d.departmentId === selectedDeptId) : summaryData?.overall;
-  const hasFilters = Boolean(searchQuery.trim() || selectedDeptId || statusFilter);
+  const hasFilters = Boolean(searchInput.trim() || selectedDeptId || statusFilter);
   const isToday = selectedDate === todayStr;
   const monthLabel = new Date(`${monthStr}-01T00:00:00.000Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -571,16 +627,16 @@ export const AttendanceModule: React.FC = () => {
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
               <input
                 type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search name, employee code or role"
                 aria-label="Search employees"
                 className="w-full pl-9 pr-8 py-2 text-sm bg-slate-50 dark:bg-[#15141F] rounded-lg border border-slate-200 dark:border-[#2B293E] focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
               />
-              {searchQuery && (
+              {searchInput && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => setSearchNow('')}
                   aria-label="Clear search"
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
@@ -644,7 +700,7 @@ export const AttendanceModule: React.FC = () => {
             {hasFilters && (
               <button
                 type="button"
-                onClick={() => { setSearchQuery(''); setSelectedDeptId(undefined); setStatusFilter(undefined); }}
+                onClick={() => { setSearchNow(''); setSelectedDeptId(undefined); setStatusFilter(undefined); }}
                 className="sm:ml-auto self-start sm:self-auto text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded"
               >
                 Clear filters
@@ -743,6 +799,18 @@ export const AttendanceModule: React.FC = () => {
             setCurrentView('clock-in');
           }}
         />
+      )}
+
+      {!activeEmployeeId && activeLayout !== 'matrix' && !isLoading && employeeDayList.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 text-sm text-slate-600 dark:text-slate-400">
+          <span role="status">Showing {employeeDayList.length} of {dayListTotal} employees</span>
+          {employeeDayList.length < dayListTotal && (
+            <Button variant="outline" size="sm" onClick={loadMoreEmployees} loading={isLoadingMore} disabled={isLoadingMore}>
+              Load {Math.min(DAY_LIST_PAGE_SIZE, dayListTotal - employeeDayList.length)} more
+            </Button>
+          )}
+          {loadMoreError && <span role="alert" className="text-red-700 dark:text-red-400">{loadMoreError}</span>}
+        </div>
       )}
 
       {/* Layout C: Roster Matrix */}

@@ -125,8 +125,9 @@ export class AttendanceController {
       targetDate,
       departmentId,
       search,
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 50,
+      Math.max(1, parseInt(page ?? '', 10) || 1),
+      // Capped: each row carries the employee's month, so a page stays a sensible size.
+      Math.min(200, Math.max(1, parseInt(limit ?? '', 10) || 50)),
       (status || undefined) as DayFilter | undefined,
     );
   }

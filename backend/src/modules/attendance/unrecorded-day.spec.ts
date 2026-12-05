@@ -1,4 +1,4 @@
-import { matchesDayFilter, unrecordedDayStatus } from './attendance.service';
+import { matchesDayFilter, matchesEmployeeSearch, unrecordedDayStatus } from './attendance.service';
 
 describe('a working day with no attendance record', () => {
   it('is absent once it has passed, FUTURE until it comes', () => {
@@ -21,5 +21,19 @@ describe('the day-status filter on the attendance list', () => {
     expect(matchesDayFilter(undefined, 'ABSENT', false)).toBe(true);
     expect(matchesDayFilter(undefined, 'ABSENT', true)).toBe(false);
     expect(matchesDayFilter(undefined, 'PRESENT', false)).toBe(false);
+  });
+});
+
+describe('the attendance search', () => {
+  const emp = { first_name: 'Asha', last_name: 'Rao', employee_code: 'EMP014', work_email: 'asha@acme.test', rndtechnosoft_employee_employments: [{ rndtechnosoft_designations: { designation_name: 'UI Designer' } }] };
+  it('matches name, full name, code, email and role, ignoring case', () => {
+    for (const q of ['asha', 'Asha Rao', 'emp014', 'acme.test', 'designer', '  ui des ']) expect([q, matchesEmployeeSearch(emp, q)]).toEqual([q, true]);
+    expect(matchesEmployeeSearch(emp, 'accountant')).toBe(false);
+    expect(matchesEmployeeSearch(emp, '')).toBe(true);
+  });
+  it('copes with no last name, email or role', () => {
+    const bare = { first_name: 'Ravi', last_name: null, employee_code: 'EMP2', work_email: null, rndtechnosoft_employee_employments: [] };
+    expect(matchesEmployeeSearch(bare, 'ravi')).toBe(true);
+    expect(matchesEmployeeSearch(bare, 'designer')).toBe(false);
   });
 });
