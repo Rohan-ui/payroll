@@ -9,6 +9,9 @@ export type AttendanceStatus =
   | 'HOLIDAY'
   | 'WEEKEND';
 
+/** The day-status filters on the attendance list (the server applies them): LEAVE is paid or unpaid leave, LATE any late arrival. */
+export type DayFilter = 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LEAVE' | 'LATE';
+
 /** A month cell's status; FUTURE is a day that has not come yet and has no record. */
 export type MonthDayStatus = AttendanceStatus | 'FUTURE';
 
@@ -282,6 +285,7 @@ export const attendanceApi = {
     date?: string;
     departmentId?: string;
     search?: string;
+    status?: DayFilter;
     page?: number;
     limit?: number;
   }): Promise<EmployeeDayListResponse> => {
@@ -289,6 +293,7 @@ export const attendanceApi = {
     if (params?.date) query.append('date', params.date);
     if (params?.departmentId) query.append('departmentId', params.departmentId);
     if (params?.search) query.append('search', params.search);
+    if (params?.status) query.append('status', params.status);
     if (params?.page) query.append('page', String(params.page));
     if (params?.limit) query.append('limit', String(params.limit));
     const qs = query.toString();

@@ -11,6 +11,7 @@ import {
   ParseUUIDPipe,
   DefaultValuePipe,
   ParseIntPipe,
+  BadRequestException,
 } from '@nestjs/common';
 import {
   AttendanceService,
@@ -19,6 +20,9 @@ import {
   RecordPunchInput,
   BulkMarkMonthDto,
   RequestAdjustmentDto,
+  DAY_FILTERS,
+  DayFilter,
+  attendanceToday,
 } from './attendance.service';
 import { CurrentTenant } from '@/common/decorators/tenant.decorator';
 import { CurrentUser } from '@/common/decorators/auth.decorators';
@@ -93,7 +97,7 @@ export class AttendanceController {
     @CurrentTenant() tenantId: string,
     @Query('date') date?: string,
   ) {
-    const targetDate = date || new Date().toISOString().substring(0, 10);
+    const targetDate = date || attendanceToday();
     return this.attendanceService.getDepartmentSummary(tenantId, targetDate);
   }
 
@@ -110,8 +114,12 @@ export class AttendanceController {
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('status') status?: string,
   ) {
-    const targetDate = date || new Date().toISOString().substring(0, 10);
+    if (status && !(DAY_FILTERS as readonly string[]).includes(status)) {
+      throw new BadRequestException(`Filter by one of: ${DAY_FILTERS.join(', ')}.`);
+    }
+    const targetDate = date || attendanceToday();
     return this.attendanceService.getEmployeeDayList(
       tenantId,
       targetDate,
@@ -119,6 +127,7 @@ export class AttendanceController {
       search,
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 50,
+      (status || undefined) as DayFilter | undefined,
     );
   }
 

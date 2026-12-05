@@ -162,7 +162,7 @@ export const CommandCenterLayout: React.FC<CommandCenterLayoutProps> = ({
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
                     <AlertCircle className="w-6 h-6 text-slate-300 mx-auto mb-2" />
-                    <p className="text-sm font-medium">No employees match this search or department. Clear the search or pick “All departments”.</p>
+                    <p className="text-sm font-medium">No employees match these filters for this day. Clear the filters to see everyone.</p>
                   </td>
                 </tr>
               ) : (

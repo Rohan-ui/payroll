@@ -175,7 +175,7 @@ export const DepartmentBoardsLayout: React.FC<DepartmentBoardsLayoutProps> = ({
           </div>
         ) : employees.length === 0 ? (
           <div className="p-10 rounded-xl bg-white border border-slate-200 text-center text-slate-400">
-            <p className="text-sm font-medium">No employees match this search or department. Clear the search or pick “All departments”.</p>
+            <p className="text-sm font-medium">No employees match these filters for this day. Clear the filters to see everyone.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

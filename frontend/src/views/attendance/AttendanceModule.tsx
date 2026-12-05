@@ -37,6 +37,7 @@ import {
   EmployeeMonthResponse,
   EmployeeYearResponse,
   AttendanceStatus,
+  type DayFilter,
 } from '../../api/attendance.api';
 import { StatusPill } from './shared/StatusPill';
 import { CommandCenterLayout } from './layouts/CommandCenterLayout';
@@ -73,6 +74,18 @@ const LAYOUT_OPTIONS: LayoutOption[] = [
     icon: <Grid3X3 className="w-4 h-4" />,
   },
 ];
+
+/** The query keys this page owns; removed when leaving it. */
+const ATTENDANCE_PARAMS = ['layout', 'date', 'dept', 'search', 'status', 'employeeId'];
+
+const DAY_FILTERS: { id: DayFilter; label: string; count: (c: { presentCount: number; absentCount: number; lateCount: number; halfDayCount: number; leaveCount: number }) => number }[] = [
+  { id: 'PRESENT', label: 'Present', count: (c) => c.presentCount },
+  { id: 'ABSENT', label: 'Absent', count: (c) => c.absentCount },
+  { id: 'LATE', label: 'Late', count: (c) => c.lateCount },
+  { id: 'HALF_DAY', label: 'Half day', count: (c) => c.halfDayCount },
+  { id: 'LEAVE', label: 'On leave', count: (c) => c.leaveCount },
+];
+const asDayFilter = (value: string): DayFilter | undefined => DAY_FILTERS.find((f) => f.id === value)?.id;
 
 const LEGEND = [
   { dot: 'bg-teal-500', label: 'Present', glyph: '✓' },
@@ -122,8 +135,9 @@ export const AttendanceModule: React.FC = () => {
   // Target Date (YYYY-MM-DD)
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const fromUrl = getInitialParam('date', '');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(fromUrl)) return fromUrl;
-    return getTodayStr();
+    const today = getTodayStr();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fromUrl) && fromUrl <= today) return fromUrl;
+    return today;
   });
 
   // Selected Department Filter
@@ -137,6 +151,9 @@ export const AttendanceModule: React.FC = () => {
     return getInitialParam('search', '');
   });
 
+  // Day-status filter (applied by the server, before paging)
+  const [statusFilter, setStatusFilter] = useState<DayFilter | undefined>(() => asDayFilter(getInitialParam('status', '')));
+
   // Selected Employee (for Employee Detail view)
   const [activeEmployeeId, setActiveEmployeeId] = useState<string | null>(() => {
     const fromUrl = getInitialParam('employeeId', '');
@@ -146,7 +163,7 @@ export const AttendanceModule: React.FC = () => {
   // Sync state when navigating from EmployeeDetailView or query parameters
   useEffect(() => {
     const fromUrlDate = getInitialParam('date', '');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(fromUrlDate) && fromUrlDate !== selectedDate) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fromUrlDate) && fromUrlDate <= getTodayStr() && fromUrlDate !== selectedDate) {
       setSelectedDate(fromUrlDate);
     }
     // Only an employee opened from elsewhere (e.g. Employee detail). The URL's employeeId is read
@@ -160,7 +177,11 @@ export const AttendanceModule: React.FC = () => {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     params.set('layout', activeLayout);
-    params.set('date', selectedDate);
+    // Today stays out of the URL, so the page opens on the current day later, not on the day it was first opened.
+    if (selectedDate === getTodayStr()) params.delete('date');
+    else params.set('date', selectedDate);
+    if (statusFilter) params.set('status', statusFilter);
+    else params.delete('status');
     if (selectedDeptId) params.set('dept', selectedDeptId);
     else params.delete('dept');
 
@@ -175,7 +196,16 @@ export const AttendanceModule: React.FC = () => {
 
     // Persist layout preference
     localStorage.setItem('rnd_attendance_layout_preference', activeLayout);
-  }, [activeLayout, selectedDate, selectedDeptId, searchQuery, activeEmployeeId]);
+  }, [activeLayout, selectedDate, selectedDeptId, searchQuery, statusFilter, activeEmployeeId]);
+
+  // The app keeps the query string when moving to another page; take this page's filters with us when leaving,
+  // so coming back starts on today with no filters, and no other page reads them.
+  useEffect(() => () => {
+    const params = new URLSearchParams(window.location.search);
+    for (const key of ATTENDANCE_PARAMS) params.delete(key);
+    const query = params.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+  }, []);
 
   // Handle browser back/forward buttons
   useEffect(() => {
@@ -185,10 +215,11 @@ export const AttendanceModule: React.FC = () => {
       if (l === 'command' || l === 'boards' || l === 'matrix') setActiveLayout(l);
 
       const d = params.get('date');
-      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setSelectedDate(d);
+      setSelectedDate(d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= getTodayStr() ? d : getTodayStr());
 
       setSelectedDeptId(params.get('dept') || undefined);
       setSearchQuery(params.get('search') || '');
+      setStatusFilter(asDayFilter(params.get('status') || ''));
       setActiveEmployeeId(params.get('employeeId') || null);
     };
 
@@ -243,6 +274,7 @@ export const AttendanceModule: React.FC = () => {
           date: selectedDate,
           departmentId: selectedDeptId,
           search: searchQuery,
+          status: statusFilter,
           limit: 100,
         }),
         attendanceApi.getRosterMatrix({
@@ -262,7 +294,7 @@ export const AttendanceModule: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedDate, selectedDeptId, searchQuery, monthStr, refreshTrigger]);
+  }, [selectedDate, selectedDeptId, searchQuery, statusFilter, monthStr, refreshTrigger]);
 
   // Fetch Employee Detail Data (Month records + Year at a glance)
   const fetchEmployeeDetailData = useCallback(async () => {
@@ -321,6 +353,9 @@ export const AttendanceModule: React.FC = () => {
   }, [selectedDate]);
 
   const todayStr = getTodayStr();
+  // The status counts follow the department picked; search narrows the list only.
+  const statusCounts = selectedDeptId ? summaryData?.departments.find((d) => d.departmentId === selectedDeptId) : summaryData?.overall;
+  const hasFilters = Boolean(searchQuery.trim() || selectedDeptId || statusFilter);
   const isToday = selectedDate === todayStr;
   const monthLabel = new Date(`${monthStr}-01T00:00:00.000Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -578,6 +613,43 @@ export const AttendanceModule: React.FC = () => {
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {!activeEmployeeId && activeLayout !== 'matrix' && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-3">
+            <div role="group" aria-label="Status on this day" className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 min-w-0">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap">Status</span>
+              {[{ id: undefined as DayFilter | undefined, label: 'Everyone', count: undefined as number | undefined }, ...DAY_FILTERS.map((f) => ({ id: f.id as DayFilter | undefined, label: f.label, count: statusCounts ? f.count(statusCounts) : undefined }))].map((f) => {
+                const active = statusFilter === f.id;
+                return (
+                  <button
+                    key={f.id ?? 'all'}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setStatusFilter(f.id && statusFilter === f.id ? undefined : f.id)}
+                    className={cn(
+                      'px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 border focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500',
+                      active
+                        ? 'bg-teal-600 border-teal-600 text-white'
+                        : 'bg-white dark:bg-[#15141F] border-slate-200 dark:border-[#2B293E] text-slate-600 dark:text-slate-300 hover:border-slate-300',
+                    )}
+                  >
+                    {f.label}
+                    {f.count !== undefined && <span className={cn('tabular-nums', active ? 'text-teal-100' : 'text-slate-400')}>{f.count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => { setSearchQuery(''); setSelectedDeptId(undefined); setStatusFilter(undefined); }}
+                className="sm:ml-auto self-start sm:self-auto text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         )}
 
