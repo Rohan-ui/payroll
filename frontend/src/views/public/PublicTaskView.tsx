@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
+import { Download } from 'lucide-react';
 import { publicTaskApi, type PublicTask } from '../../api/public-task.api';
 
 const when = (iso: string) =>
@@ -95,6 +96,13 @@ export const PublicTaskView: React.FC<{ token: string }> = ({ token }) => {
         <section aria-labelledby={`${ids}-instructions`} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 id={`${ids}-instructions`} className="text-sm font-bold text-slate-900">What to do</h2>
           <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{task.instructions}</p>
+          {task.brief && (
+            <a href={publicTaskApi.briefUrl(token)} download={task.brief.name} rel="noreferrer"
+              className="mt-4 inline-flex max-w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500">
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Download the brief: {task.brief.name}</span>
+            </a>
+          )}
         </section>
 
         {task.state === 'OPEN' && (

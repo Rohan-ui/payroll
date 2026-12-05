@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { ClipboardList, Pencil, Plus } from 'lucide-react';
+import { ClipboardList, Download, Paperclip, Pencil, Plus, X } from 'lucide-react';
 import { onboardingApi, type TaskTemplate, type TaskTemplateInput } from '../../api/onboarding.api';
+import { saveFile } from '../../utils/download';
 import { Badge } from '../../components/ui/Badge';
 import { Dialog } from '../../components/ui/Dialog';
 import { toast } from '../../lib/toast';
@@ -21,6 +22,18 @@ export const durationText = (hours: number) => {
 export const answerKinds = (t: { allowsFile: boolean; allowsLink: boolean; allowsText: boolean }) =>
   [t.allowsFile && 'File', t.allowsLink && 'Link', t.allowsText && 'Written answer'].filter(Boolean).join(' · ');
 
+/** What the server accepts for a brief, checked here first for a quick answer. */
+const BRIEF_ACCEPT = '.pdf,.jpg,.jpeg,.png,.docx,.xlsx,.pptx,.zip';
+const MAX_BRIEF_BYTES = 10 * 1024 * 1024;
+const briefProblem = (file: File) =>
+  file.size > MAX_BRIEF_BYTES ? 'The brief is larger than 10 MB.'
+  : !/\.(pdf|jpe?g|png|docx|xlsx|pptx|zip)$/i.test(file.name) ? 'Attach a PDF, JPG, PNG, Word, Excel, PowerPoint or ZIP file.'
+  : null;
+const sizeText = (bytes: number | null) => (bytes == null ? '' : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+/** The brief chosen in the dialog: a new file, removal of the current one, or no change. */
+type BriefChange = { file: File } | { remove: true } | null;
+
 const EMPTY: TaskTemplateInput = { title: '', instructions: '', durationHours: 48, allowsFile: true, allowsLink: true, allowsText: true };
 
 /** Take-home tasks kept ready to send to candidates during interviews. */
@@ -38,6 +51,15 @@ export const TaskTemplatesMaster: React.FC<{ canEdit: boolean }> = ({ canEdit })
 
   const visible = (rows ?? []).filter((r) => showArchived || r.status === 'ACTIVE');
   const archivedCount = (rows ?? []).filter((r) => r.status === 'ARCHIVED').length;
+
+  const downloadBrief = async (row: TaskTemplate) => {
+    if (!row.brief) return;
+    try {
+      saveFile(await onboardingApi.downloadTemplateBrief(row.id), row.brief.name, row.brief.contentType ?? undefined);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The brief could not be downloaded.');
+    }
+  };
 
   const setStatus = async (row: TaskTemplate, status: TaskTemplate['status']) => {
     try {
@@ -87,6 +109,14 @@ export const TaskTemplatesMaster: React.FC<{ canEdit: boolean }> = ({ canEdit })
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{durationText(row.durationHours)} to answer · {answerKinds(row)}</p>
                   <p className="mt-2 line-clamp-2 whitespace-pre-wrap break-words text-sm text-slate-600 dark:text-slate-300">{row.instructions}</p>
+                  {row.brief && (
+                    <button type="button" onClick={() => downloadBrief(row)} className="mt-2 inline-flex max-w-full items-center gap-1.5 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300">
+                      <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{row.brief.name}</span>
+                      <span className="shrink-0 font-normal text-slate-500">{sizeText(row.brief.sizeBytes)}</span>
+                      <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="sr-only">Download</span>
+                    </button>
+                  )}
                 </div>
                 {canEdit && (
                   <div className="flex shrink-0 gap-1.5">
@@ -112,14 +142,24 @@ export const TaskTemplatesMaster: React.FC<{ canEdit: boolean }> = ({ canEdit })
       {editing && (
         <TemplateDialog
           initial={editing.input}
+          currentBrief={(rows ?? []).find((r) => r.id === editing.id)?.brief ?? null}
           isNew={editing.id === null}
           onClose={() => setEditing(null)}
-          onSave={async (input) => {
-            const saved = editing.id ? await onboardingApi.updateTaskTemplate(editing.id, input) : await onboardingApi.createTaskTemplate(input);
-            setRows((prev) => {
-              const list = prev ?? [];
-              return list.some((r) => r.id === saved.id) ? list.map((r) => (r.id === saved.id ? saved : r)) : [...list, saved];
-            });
+          onSave={async (input, brief) => {
+            let saved = editing.id ? await onboardingApi.updateTaskTemplate(editing.id, input) : await onboardingApi.createTaskTemplate(input);
+            // A new template gets its id first, so the brief follows the save; if it fails the template is still kept, and Edit retries.
+            if (brief && 'file' in brief) {
+              try {
+                saved = await onboardingApi.attachTaskBrief(saved.id, brief.file);
+              } catch (e) {
+                setRows((prev) => upsert(prev, saved));
+                setEditing({ id: saved.id, input });
+                throw new Error(`The template was saved, but the brief was not attached: ${e instanceof Error ? e.message : 'try again'}.`);
+              }
+            } else if (brief) {
+              saved = await onboardingApi.removeTaskBrief(saved.id);
+            }
+            setRows((prev) => upsert(prev, saved));
             setEditing(null);
             toast.success(`${saved.title} saved`);
           }}
@@ -129,9 +169,25 @@ export const TaskTemplatesMaster: React.FC<{ canEdit: boolean }> = ({ canEdit })
   );
 };
 
-const TemplateDialog: React.FC<{ initial: TaskTemplateInput; isNew: boolean; onClose: () => void; onSave: (input: TaskTemplateInput) => Promise<void> }> = ({ initial, isNew, onClose, onSave }) => {
+const upsert = (prev: TaskTemplate[] | null, saved: TaskTemplate) => {
+  const list = prev ?? [];
+  return list.some((r) => r.id === saved.id) ? list.map((r) => (r.id === saved.id ? saved : r)) : [...list, saved];
+};
+
+const TemplateDialog: React.FC<{
+  initial: TaskTemplateInput; currentBrief: TaskTemplate['brief']; isNew: boolean; onClose: () => void; onSave: (input: TaskTemplateInput, brief: BriefChange) => Promise<void>;
+}> = ({ initial, currentBrief, isNew, onClose, onSave }) => {
   const ids = useId();
   const [input, setInput] = useState(initial);
+  const [brief, setBrief] = useState<BriefChange>(null);
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const shownBrief = brief && 'file' in brief ? { name: brief.file.name, sizeBytes: brief.file.size } : brief ? null : currentBrief;
+  const pickBrief = (file: File | undefined) => {
+    if (!file) return;
+    const problem = briefProblem(file);
+    setBriefError(problem);
+    if (!problem) setBrief({ file });
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof TaskTemplateInput>(key: K, value: TaskTemplateInput[K]) => setInput((prev) => ({ ...prev, [key]: value }));
@@ -148,7 +204,7 @@ const TemplateDialog: React.FC<{ initial: TaskTemplateInput; isNew: boolean; onC
     setBusy(true);
     setError(null);
     try {
-      await onSave({ ...input, title: input.title.trim(), instructions: input.instructions.trim() });
+      await onSave({ ...input, title: input.title.trim(), instructions: input.instructions.trim() }, brief);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The template could not be saved.');
     } finally {
@@ -182,6 +238,30 @@ const TemplateDialog: React.FC<{ initial: TaskTemplateInput; isNew: boolean; onC
           <label htmlFor={`${ids}-hours`} className={labelClass}>Time to answer (hours)</label>
           <input id={`${ids}-hours`} type="number" inputMode="numeric" min={1} max={720} value={Number.isNaN(input.durationHours) ? '' : input.durationHours} onChange={(e) => set('durationHours', e.target.valueAsNumber)} className={`${fieldClass} max-w-[10rem]`} aria-describedby={`${ids}-hours-hint`} />
           <p id={`${ids}-hours-hint`} className="mt-1 text-xs text-slate-500">The deadline is counted from when you send it; you can change it while sending.</p>
+        </div>
+        <div>
+          <p id={`${ids}-brief-label`} className={labelClass}>Brief file (optional)</p>
+          <p id={`${ids}-brief-hint`} className="mb-2 text-xs text-slate-500">A file the candidate downloads with the task, such as the assignment or sample data. PDF, image, Word, Excel, PowerPoint or ZIP, up to 10 MB.</p>
+          {shownBrief ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-[#2B293E]">
+              <Paperclip className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate font-medium text-slate-800 dark:text-slate-100">{shownBrief.name}</span>
+              <span className="text-xs text-slate-500">{sizeText(shownBrief.sizeBytes)}</span>
+              <label className={`${actionClass} cursor-pointer focus-within:ring-2 focus-within:ring-teal-500`}>
+                Replace<input type="file" accept={BRIEF_ACCEPT} className="sr-only" aria-describedby={`${ids}-brief-hint`} onChange={(e) => { pickBrief(e.target.files?.[0]); e.target.value = ''; }} />
+              </label>
+              <button type="button" onClick={() => { setBrief(currentBrief ? { remove: true } : null); setBriefError(null); }} className={`${actionClass} text-red-700`} aria-label={`Remove ${shownBrief.name}`}>
+                <X className="h-3.5 w-3.5" aria-hidden="true" /> Remove
+              </button>
+            </div>
+          ) : (
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-3 text-sm font-semibold text-teal-700 hover:border-teal-400 hover:bg-teal-50 focus-within:ring-2 focus-within:ring-teal-500 dark:border-[#2B293E] dark:text-teal-300 dark:hover:bg-teal-950/30">
+              <Paperclip className="h-4 w-4" aria-hidden="true" /> Attach a file
+              <input type="file" accept={BRIEF_ACCEPT} className="sr-only" aria-labelledby={`${ids}-brief-label`} aria-describedby={`${ids}-brief-hint`} onChange={(e) => { pickBrief(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          )}
+          {brief && 'remove' in brief && <p className="mt-1 text-xs text-slate-600">The brief is removed when you save. Tasks already sent keep theirs.</p>}
+          {briefError && <p role="alert" className="mt-1 text-xs text-red-700">{briefError}</p>}
         </div>
         <fieldset>
           <legend className={labelClass}>The candidate can answer with</legend>

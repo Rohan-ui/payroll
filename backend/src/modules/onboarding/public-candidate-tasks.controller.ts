@@ -1,9 +1,10 @@
-import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, HttpStatus, Injectable, NotFoundException, Param, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, CanActivate, Controller, ExecutionContext, Get, Header, HttpCode, HttpStatus, Injectable, NotFoundException, Param, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
 import { PublicRoute } from '@/common/decorators/auth.decorators';
 import { InterviewTasksService, UploadedTaskFile } from './interview-tasks.service';
 import { MAX_FILE_BYTES } from './candidate-documents';
+import { briefResponse } from './file-response';
 import { ResponseMeta } from './offers.service';
 import { SubmitCandidateTaskDto } from './dto/interview-tasks.dto';
 
@@ -37,6 +38,15 @@ export class PublicCandidateTasksController {
   @PublicRoute()
   async view(@Param('token') token: string, @Req() req: Request) {
     return { success: true, data: await this.tasks.publicView(token, metaOf(req)) };
+  }
+
+  /** The brief HR attached to the task. */
+  @Get(':token/brief')
+  @PublicRoute()
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Cache-Control', 'private, no-store')
+  async brief(@Param('token') token: string, @Req() req: Request) {
+    return briefResponse(await this.tasks.publicBrief(token, metaOf(req)), '1');
   }
 
   @Post(':token')

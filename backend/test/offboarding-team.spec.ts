@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { AppModule } from '@/app.module';
 import { AllExceptionsFilter } from '@/common/filters/all-exceptions.filter';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -115,6 +115,8 @@ describe('Offboarding: managers and emails', () => {
       const userIds = (await prisma.rndtechnosoft_users.findMany({ where: { email: { in: emails } }, select: { id: true } })).map((u) => u.id);
       const scope = { tenant_id: tenantId };
       await prisma.rndtechnosoft_onboarding_notifications.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_exit_interview_forms.deleteMany({ where: scope });
+      await prisma.rndtechnosoft_exit_interview_form_templates.deleteMany({ where: scope });
       await prisma.rndtechnosoft_separation_comments.deleteMany({ where: scope });
       await prisma.rndtechnosoft_separation_clearance_items.deleteMany({ where: scope });
       await prisma.rndtechnosoft_separation_date_changes.deleteMany({ where: scope });
@@ -379,6 +381,57 @@ describe('Offboarding: managers and emails', () => {
       const audit = await prisma.rndtechnosoft_audit_logs.findMany({ where: { tenant_id: tenantId, action_code: 'SEPARATION_INTERVIEW_RECORDED', entity_id: raviExit } });
       expect(audit).toHaveLength(3);
       expect(JSON.stringify(audit)).not.toMatch(/Two hours|counter-offer/);
+    });
+
+    it('keeps exit interview forms in settings, sends one to the leaver, and takes their answers once through the link', async () => {
+      const form = {
+        name: 'Standard exit interview', intro: 'Your answers help us improve.',
+        questions: [
+          { label: 'Why are you leaving?', kind: 'LONG_TEXT', isRequired: true },
+          { label: 'Rate your manager', kind: 'RATING', isRequired: true },
+          { label: 'Would you recommend us?', kind: 'YES_NO', isRequired: false },
+          { label: 'Main reason', kind: 'CHOICE', isRequired: true, options: ['Pay', 'Growth', 'Commute'] },
+        ],
+      };
+      expect((await post('/offboarding/exit-form-templates', 'Mona', form)).status).toBe(403);
+      expect((await post('/offboarding/exit-form-templates', 'Priya', { ...form, questions: [] })).status).toBe(400);
+      expect((await post('/offboarding/exit-form-templates', 'Priya', { ...form, questions: [{ label: 'Pick one', kind: 'CHOICE', isRequired: true, options: ['Only'] }] })).body.message).toMatch(/at least two choices/);
+      const created = await post('/offboarding/exit-form-templates', 'Priya', form);
+      expect(created.status).toBe(201);
+      expect(created.body.data.questions.map((q: { key: string }) => q.key)).toEqual(['q1', 'q2', 'q3', 'q4']);
+      const templateId = created.body.data.id;
+
+      expect((await post(`/offboarding/separations/${raviExit}/exit-forms`, 'Mona', { templateId })).status).toBe(403);
+      const sentForm = await post(`/offboarding/separations/${raviExit}/exit-forms`, 'Priya', { templateId });
+      expect(sentForm.status).toBe(201);
+      expect(sentForm.body.data.form).toMatchObject({ status: 'SENT', title: 'Standard exit interview', answers: null });
+      expect((await post(`/offboarding/separations/${raviExit}/exit-forms`, 'Priya', { templateId })).status).toBe(409);
+      const formId = sentForm.body.data.form.id;
+      // Editing the template later doesn't change the form already sent.
+      expect((await put(`/offboarding/exit-form-templates/${templateId}`, 'Priya', { ...form, name: 'Renamed' })).status).toBe(200);
+
+      // The token only travels in the email; give the form a known one to open it as the employee would.
+      const token = 'e'.repeat(43);
+      await prisma.rndtechnosoft_exit_interview_forms.update({ where: { id: formId }, data: { token_hash: createHash('sha256').update(token).digest('hex') } });
+      const open = await request(server()).get(`${API}/public/exit-interview-forms/${token}`).set('Host', LOCAL);
+      expect(open.status).toBe(200);
+      expect(open.body.data).toMatchObject({ title: 'Standard exit interview', employeeName: 'Ravi', state: 'OPEN' });
+      const submit = (answers: object) => request(server()).post(`${API}/public/exit-interview-forms/${token}`).set('Host', LOCAL).send({ answers });
+      expect((await submit({ q1: 'Commute', q2: 4 })).body.message).toMatch(/Main reason/);
+      expect((await submit({ q1: 'Commute', q2: 7, q4: 'Pay' })).body.message).toMatch(/from 1 to 5/);
+      expect((await submit({ q1: 'Commute', q2: 4, q4: 'Free lunch' })).body.message).toMatch(/Choose one of the options/);
+      expect((await submit({ q1: 'Commute', q2: 4, q4: 'Pay', q9: 'x' })).status).toBe(400);
+      expect((await request(server()).post(`${API}/public/exit-interview-forms/${'z'.repeat(43)}`).set('Host', LOCAL).send({ answers: {} })).status).toBe(404);
+      const done = await submit({ q1: '  Two hours each way. ', q2: 4, q3: true, q4: 'Commute' });
+      expect(done.status).toBe(200);
+      expect(done.body.data.state).toBe('SUBMITTED');
+      expect((await submit({ q1: 'Again', q2: 1, q4: 'Pay' })).status).toBe(409);
+
+      expect((await get(`/offboarding/separations/${raviExit}/exit-forms`, 'Mona')).status).toBe(403);
+      const listed = await get(`/offboarding/separations/${raviExit}/exit-forms`, 'Priya');
+      expect(listed.body.data[0]).toMatchObject({ status: 'SUBMITTED', answers: { q1: 'Two hours each way.', q2: 4, q3: true, q4: 'Commute' } });
+      // Answered, so a new form may be sent; the old one can't be cancelled.
+      expect((await post(`/offboarding/exit-forms/${formId}/cancel`, 'Priya')).status).toBe(409);
     });
 
     it('takes the manager’s feedback from My team, for their own reports only', async () => {

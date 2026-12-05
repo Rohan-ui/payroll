@@ -12,7 +12,7 @@ const { TaskTemplatesMaster } = await import('../settings/TaskTemplatesMaster');
 const { PublicTaskView, timeLeft } = await import('../public/PublicTaskView');
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify({ success: status < 400, data, message: status >= 400 ? data : undefined }), { status, headers: { 'Content-Type': 'application/json' } });
-const TEMPLATE = { id: 't1', title: 'Build a REST endpoint', instructions: 'Write one GET route with a test.', durationHours: 48, allowsFile: true, allowsLink: true, allowsText: false, status: 'ACTIVE', updatedAt: '' };
+const TEMPLATE = { id: 't1', title: 'Build a REST endpoint', instructions: 'Write one GET route with a test.', durationHours: 48, allowsFile: true, allowsLink: true, allowsText: false, status: 'ACTIVE', updatedAt: '', brief: null };
 const task = (over: Record<string, unknown> = {}) => ({
   id: 'k1', candidateId: 'c1', templateId: 't1', title: 'Build a REST endpoint', instructions: 'Write one GET route with a test.', allows: { file: true, link: true, text: false },
   status: 'SUBMITTED', dueAt: '2026-12-03T10:00:00Z', emailed: true, sentBy: 'Asha HR', submittedAt: '2026-12-02T09:00:00Z',
@@ -49,6 +49,7 @@ beforeEach(() => {
     calls.push({ url, method, body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body ?? null });
     if (url.endsWith('/onboarding/task-templates') && method === 'GET') return json([TEMPLATE]);
     if (url.endsWith('/onboarding/task-templates') && method === 'POST') return json({ ...TEMPLATE, id: 't2', title: 'Design a page' }, 201);
+    if (url.endsWith('/task-templates/t2/brief') && method === 'POST') return json({ ...TEMPLATE, id: 't2', title: 'Design a page', brief: { name: 'brief.pdf', sizeBytes: 2048, contentType: 'application/pdf' } });
     if (url.endsWith('/candidates/c1/tasks') && method === 'GET') return json(tasks);
     if (url.endsWith('/candidates/c1/tasks') && method === 'POST') return json({ task: task({ status: 'SENT', submittedAt: null, answer: null }), notifications: [{ recipient: 'meera@x.test', status: 'SENT', duplicate: false, error: null }] }, 201);
     if (url.endsWith('/tasks/k1/review')) return json(task({ status: 'REVIEWED', rating: 4, reviewNotes: 'Clean code', reviewedBy: 'Asha HR' }));
@@ -87,6 +88,31 @@ describe('task templates in settings', () => {
     await act(async () => button('Save template')?.click());
     await settle();
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ title: 'Design a page', instructions: 'Design a landing page in Figma and share the link.', durationHours: 48, allowsFile: false, allowsLink: true, allowsText: false });
+  });
+
+  it('attaches a brief file to a new template after saving it, and refuses one that is too large', async () => {
+    await act(async () => root.render(<TaskTemplatesMaster canEdit />));
+    await settle();
+    act(() => button('New template')?.click());
+    setValue(byLabel('Title'), 'Design a page');
+    setValue(byLabel('Instructions for the candidate') as unknown as HTMLTextAreaElement, 'Design a landing page in Figma and share the link.');
+    const picker = () => document.querySelector('[role=dialog] input[type=file]') as HTMLInputElement;
+    const pick = (file: File) => act(() => {
+      Object.defineProperty(picker(), 'files', { value: [file], configurable: true });
+      picker().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const big = new File(['x'], 'huge.pdf', { type: 'application/pdf' });
+    Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
+    pick(big);
+    expect(document.querySelector('[role=dialog] [role=alert]')?.textContent).toBe('The brief is larger than 10 MB.');
+    pick(new File(['%PDF'], 'brief.pdf', { type: 'application/pdf' }));
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('brief.pdf');
+    await act(async () => button('Save template')?.click());
+    await settle();
+    const upload = calls.find((c) => c.url.endsWith('/task-templates/t2/brief'));
+    expect(upload?.method).toBe('POST');
+    expect((upload?.body as FormData).get('file')).toBeInstanceOf(File);
+    expect(container.textContent).toContain('brief.pdf');
   });
 
   it('is read-only without the permission', async () => {
@@ -142,6 +168,7 @@ describe("the candidate's task page", () => {
     await act(async () => root.render(<PublicTaskView token="tok" />));
     await settle();
     expect(container.textContent).toContain('1 day 2 hours left');
+    expect(container.querySelector('a[download]')).toBeNull();
     expect(byLabel('Written answer')).toBeNull();
     const submit = button('Submit answer') as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
@@ -155,6 +182,15 @@ describe("the candidate's task page", () => {
     expect((post?.body as FormData).get('link')).toBe('https://github.com/meera/api');
     expect(container.textContent).toContain('your answer was received');
     expect(button('Submit answer')).toBeUndefined();
+  });
+
+  it('offers the brief to download from the task link', async () => {
+    publicTask = { ...publicTask, brief: { name: 'brief.pdf', sizeBytes: 2048 } };
+    await act(async () => root.render(<PublicTaskView token="tok" />));
+    await settle();
+    const link = container.querySelector('a[download]') as HTMLAnchorElement;
+    expect(link.textContent).toContain('brief.pdf');
+    expect(link.getAttribute('href')).toBe('/api/v1/public/candidate-tasks/tok/brief');
   });
 
   it('says plainly when the time is over', async () => {

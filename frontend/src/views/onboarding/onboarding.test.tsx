@@ -39,7 +39,7 @@ const DETAIL = {
   manualMoves: ['REJECTED', 'WITHDRAWN'], interviews: [], offers: [],
   timeline: [{ id: 'e1', type: 'STATUS_CHANGED', summary: 'Moved to Screening', notes: 'CV looks strong', fromStatus: 'NEW', toStatus: 'SCREENING', isOverride: false, actorName: 'Asha HR', createdAt: '2026-09-30T00:00:00Z' }],
 };
-const META = { departments: [{ id: 'd1', name: 'Engineering' }], designations: [], employmentTypes: [], members: [{ id: 'm1', name: 'Ravi Interviewer', email: 'ravi@x.test' }] };
+const META = { departments: [{ id: 'd1', name: 'Engineering' }], designations: [{ id: 'g1', name: 'Designer' }], employmentTypes: [], members: [{ id: 'm1', name: 'Ravi Interviewer', email: 'ravi@x.test' }] };
 
 let calls: { url: string; method: string; body: any }[] = [];
 let detail: typeof DETAIL & { interviews: unknown[] } = DETAIL;
@@ -118,14 +118,14 @@ describe('Onboarding', () => {
 
     setValue(byLabel('Full name'), 'Anu Menon');
     setValue(byLabel('Email'), 'anu@candidate.test');
-    setValue(byLabel('Position'), 'Designer');
+    await chooseOption(byLabel('Position'), 'Designer');
     // Only the minimal details are asked for; the candidate fills in the rest through their form.
     expect(byLabel('Expected salary')).toBeFalsy();
     await chooseOption(byLabel('Department'), 'Engineering');
     await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
     await settle();
     const post = calls.find((c) => c.method === 'POST');
-    expect(post).toMatchObject({ url: '/api/v1/onboarding/candidates', body: { fullName: 'Anu Menon', email: 'anu@candidate.test', appliedPosition: 'Designer', departmentId: 'd1' } });
+    expect(post).toMatchObject({ url: '/api/v1/onboarding/candidates', body: { fullName: 'Anu Menon', email: 'anu@candidate.test', appliedPosition: 'Designer', designationId: 'g1', departmentId: 'd1' } });
     expect(post?.body.status).toBeUndefined();
     // Sent the candidate form by email straight away, the default.
     expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/form/send'))?.body).toEqual({ channels: ['EMAIL'] });
@@ -162,7 +162,10 @@ describe('Onboarding', () => {
     setValue(byLabel('Date and time'), '2026-10-05T10:30');
     setValue(byLabel('Time zone'), 'Asia/Kolkata');
     setValue(byLabel('Meeting link'), 'https://meet.example.com/abc');
-    act(() => (dialog.querySelector('input[type=checkbox]') as HTMLInputElement).click());
+    await chooseOption(byLabel('Interviewers *'), 'Ravi Interviewer');
+    // The chosen interviewer shows as a chip that can be removed, and leaves the list.
+    expect(dialog.querySelector('[aria-label="Chosen interviewers"]')?.textContent).toContain('Ravi Interviewer');
+    expect(dialog.querySelector('button[aria-label="Remove Ravi Interviewer"]')).toBeTruthy();
     const confirm = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Schedule interview') as HTMLButtonElement;
     await act(async () => confirm.click());
     await settle();

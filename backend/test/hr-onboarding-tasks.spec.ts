@@ -26,7 +26,7 @@ const PASSWORD = 'Hr-Onboarding-Tasks-1';
 const SUFFIX = randomUUID().replace(/-/g, '').slice(0, 8);
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');
 
-type Method = 'get' | 'post' | 'put';
+type Method = 'get' | 'post' | 'put' | 'delete';
 
 describe('HRMS onboarding take-home tasks', () => {
   let app: INestApplication;
@@ -167,6 +167,21 @@ describe('HRMS onboarding take-home tasks', () => {
     expect((await call('put', `/onboarding/task-templates/${ids.template}`, b.token, template)).status).toBe(404);
   });
 
+  it('attaches a brief to a template, checked by content, only in its own workspace and with the permission', async () => {
+    const attach = (token: string, bytes: Buffer, name: string) =>
+      request(app.getHttpServer()).post(`${API}/onboarding/task-templates/${ids.template}/brief`).set('Host', LOCAL).set('Authorization', `Bearer ${token}`).attach('file', bytes, name);
+    expect((await attach(viewer.token, PDF, 'brief.pdf')).status).toBe(403);
+    expect((await attach(b.token, PDF, 'brief.pdf')).status).toBe(404);
+    expect((await attach(a.token, Buffer.from('<html><script>alert(1)</script></html>'), 'brief.pdf')).status).toBe(400);
+    const attached = await attach(a.token, PDF, 'brief.pdf');
+    expect(attached.status).toBe(200);
+    expect(attached.body.data.brief).toMatchObject({ name: 'brief.pdf', contentType: 'application/pdf' });
+    const file = await asA('get', `/onboarding/task-templates/${ids.template}/brief?download=1`);
+    expect(file.status).toBe(200);
+    expect(Buffer.compare(file.body as Buffer, PDF)).toBe(0);
+    expect((await call('get', `/onboarding/task-templates/${ids.template}/brief`, b.token)).status).toBe(404);
+  });
+
   it('sends a task with a deadline by email, only to an open candidate of the same workspace', async () => {
     ids.main = await candidate('main');
     expect((await call('post', `/onboarding/candidates/${ids.main}/tasks`, b.token, { templateId: ids.template })).status).toBe(404);
@@ -195,6 +210,19 @@ describe('HRMS onboarding take-home tasks', () => {
     expect(view.status).toBe(200);
     expect(view.body.data).toMatchObject({ title: 'Build a REST endpoint', state: 'OPEN', allows: { file: true, link: true, text: false } });
     expect(JSON.stringify(view.body.data)).not.toContain('rating');
+  });
+
+  it('sends the brief with the task, and keeps it when the template’s brief is removed later', async () => {
+    const tasksNow = await asA('get', `/onboarding/candidates/${ids.main}/tasks`);
+    expect(tasksNow.body.data[0].brief).toMatchObject({ name: 'brief.pdf' });
+    expect((await publicGet(links.main)).body.data.brief).toMatchObject({ name: 'brief.pdf' });
+    expect((await asA('delete', `/onboarding/task-templates/${ids.template}/brief`)).body.data.brief).toBeNull();
+    const download = await request(app.getHttpServer()).get(`${API}/public/candidate-tasks/${links.main}/brief`).set('Host', LOCAL)
+      .buffer(true).parse((res, done) => { const chunks: Buffer[] = []; res.on('data', (c: Buffer) => chunks.push(c)); res.on('end', () => done(null, Buffer.concat(chunks))); });
+    expect(download.status).toBe(200);
+    expect(download.headers['content-disposition']).toContain('attachment');
+    expect(Buffer.compare(download.body as Buffer, PDF)).toBe(0);
+    expect((await request(app.getHttpServer()).get(`${API}/public/candidate-tasks/${links.main}/brief`).set('Host', b.host)).status).toBe(404);
   });
 
   it('takes one answer, in the forms the task allows, checked by content', async () => {

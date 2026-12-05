@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { ClipboardList, Download, ExternalLink, Send } from 'lucide-react';
+import { ClipboardList, Download, ExternalLink, Paperclip, Send } from 'lucide-react';
 import { fetchFile, onboardingApi, type CandidateStatus, type CandidateTask, type CandidateTaskStatus, type TaskTemplate } from '../../api/onboarding.api';
 import { Badge } from '../../components/ui/Badge';
 import { Dialog } from '../../components/ui/Dialog';
@@ -66,6 +66,18 @@ export const CandidateTasks: React.FC<{ candidateId: string; candidateName: stri
     }
   };
 
+  const downloadBrief = async (task: CandidateTask) => {
+    if (!task.brief) return;
+    setBusyId(task.id);
+    try {
+      saveFile(await fetchFile(`${onboardingApi.taskBriefUrl(task.id)}?download=1`), task.brief.name);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The brief could not be downloaded.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const resend = async (task: CandidateTask) => {
     setBusyId(task.id);
     try {
@@ -123,6 +135,11 @@ export const CandidateTasks: React.FC<{ candidateId: string; candidateName: stri
                 <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">The email with the link did not go out.</p>
               )}
               {task.cancelReason && <p className="mt-2 text-xs text-slate-600">Cancelled: {task.cancelReason}</p>}
+              {task.brief && (
+                <button type="button" disabled={busyId === task.id} onClick={() => downloadBrief(task)} className={`${actionClass} mt-2 max-w-full`}>
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> <span className="truncate">Brief: {task.brief.name}</span>
+                </button>
+              )}
 
               {task.answer && (
                 <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm dark:bg-white/5">
@@ -243,6 +260,7 @@ const SendTaskDialog: React.FC<{ candidateId: string; candidateName: string; onC
               <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-white/5 dark:text-slate-300">
                 <p>{durationText(chosen.durationHours)} to answer · {answerKinds(chosen)}</p>
                 <p className="mt-1 line-clamp-4 whitespace-pre-wrap break-words">{chosen.instructions}</p>
+                {chosen.brief && <p className="mt-1 font-medium">Sent with the brief {chosen.brief.name}</p>}
               </div>
               <div>
                 <label htmlFor={`${ids}-due`} className={labelClass}>Due</label>

@@ -34,7 +34,8 @@ const FORM = {
   dateOfBirth: '1996-04-12',
   genderCode: 'MALE',
   phone: '+91 98000 11111',
-  currentAddress: { addressLine1: '12 MG Road', city: 'Pune', postalCode: '411001', countryCode: 'IN' },
+  currentAddress: { addressLine1: '12 MG Road', city: 'Pune', stateRegion: 'Maharashtra', postalCode: '411001', countryCode: 'IN' },
+  experienceLevel: 'EXPERIENCED',
   education: [
     { qualification: 'B.Com', institution: 'Symbiosis College', university: 'Pune University', passingYear: 2017, score: '72%', level: 'GRADUATION', studyMode: 'REGULAR', passingMonth: 5, attempts: 1 },
     { qualification: 'M.Com', institution: 'Symbiosis College', passingYear: 2019, score: '8.1 CGPA', level: 'POST_GRADUATION', studyMode: 'PART_TIME' },
@@ -255,6 +256,15 @@ describe('Candidate information form and eligibility', () => {
   it('validates the submission, then saves it once and closes the link', async () => {
     expect((await publicSubmit(token, { ...FORM, confirmed: false })).status).toBe(400);
     expect((await publicSubmit(token, { ...FORM, education: [{ institution: 'No qualification' }] })).status).toBe(400);
+    // Required for everyone; experience only when they say they have it.
+    expect(String((await publicSubmit(token, { ...FORM, skills: '' })).body.message)).toMatch(/skills/);
+    expect((await publicSubmit(token, { ...FORM, isSmoker: undefined })).status).toBe(400);
+    expect((await publicSubmit(token, { ...FORM, education: [] })).body.message).toMatch(/at least one qualification/);
+    expect(String((await publicSubmit(token, { ...FORM, experienceLevel: undefined })).body.message)).toMatch(/fresher or have work experience/);
+    expect((await publicSubmit(token, { ...FORM, experience: [] })).body.message).toMatch(/present or last job/);
+    expect((await publicSubmit(token, { ...FORM, experience: [{ ...FORM.experience[0], startDate: undefined }] })).body.message).toMatch(/start and end month at Acme Books/);
+    expect((await publicSubmit(token, { ...FORM, currentFixedSalary: undefined })).body.message).toMatch(/current fixed salary/);
+    expect((await publicSubmit(token, { ...FORM, experienceLevel: 'FRESHER' })).body.message).toMatch(/fresher has no job history/);
     expect((await publicSubmit(token, { ...FORM, references: [{ name: 'Nobody' }] })).body.message).toMatch(/phone number or email for Nobody/);
     expect((await publicSubmit(token, { ...FORM, experience: [{ ...FORM.experience[0], endDate: '2018-01-01' }] })).body.message).toMatch(/end date at Acme Books/);
     expect((await publicSubmit(token, { ...FORM, salaryOffered: '1' })).status).toBe(400);
@@ -307,7 +317,7 @@ describe('Candidate information form and eligibility', () => {
     expect(view.body.data).toMatchObject({ message: 'Please add your permanent address.', details: { fullName: 'Arjun Mehta', education: [{ qualification: 'B.Com' }, { qualification: 'M.Com' }] } });
     expect((await publicGet(token)).status).toBe(410);
 
-    expect((await publicSubmit(again.token, { ...FORM, permanentAddress: { addressLine1: '4 Lake View', city: 'Nashik', countryCode: 'IN' }, education: [FORM.education[0]] })).status).toBe(200);
+    expect((await publicSubmit(again.token, { ...FORM, permanentAddress: { addressLine1: '4 Lake View', city: 'Nashik', stateRegion: 'Maharashtra', postalCode: '422001', countryCode: 'IN' }, education: [FORM.education[0]] })).status).toBe(200);
     const review = (await asA('get', `/onboarding/candidates/${ids.main}/form`)).body.data;
     expect(review.addresses.PERMANENT).toMatchObject({ city: 'Nashik' });
     expect(review.education).toHaveLength(1);

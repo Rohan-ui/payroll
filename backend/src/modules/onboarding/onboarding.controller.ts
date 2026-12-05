@@ -12,9 +12,9 @@ import { TemplatesService } from '@/modules/documents/templates.service';
 import { CandidateDocumentsService, UploadedDocument } from './candidate-documents.service';
 import { CandidateLetterDocumentsService } from './candidate-letter-documents.service';
 import { MAX_FILE_BYTES } from './candidate-documents';
-import { fileResponse } from './file-response';
+import { briefResponse, fileResponse } from './file-response';
 import { CandidateFormService } from './candidate-form.service';
-import { InterviewTasksService } from './interview-tasks.service';
+import { InterviewTasksService, UploadedTaskFile } from './interview-tasks.service';
 import { CancelCandidateTaskDto, ReviewCandidateTaskDto, SaveTaskTemplateDto, SendCandidateTaskDto } from './dto/interview-tasks.dto';
 import { ApplyChecklistDto, EligibilityDecisionDto, SendCandidateFormDto } from './dto/candidate-form.dto';
 import {
@@ -405,6 +405,36 @@ export class OnboardingController {
   @RequirePermissions('onboarding.interviews.schedule')
   async updateTaskTemplate(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id') id: string, @Body() body: SaveTaskTemplateDto) {
     return { success: true, data: await this.tasks.updateTemplate(tenantId, id, body, actor), message: 'Task template saved' };
+  }
+
+  @Post('task-templates/:id/brief')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('onboarding.interviews.schedule')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }))
+  async attachTaskBrief(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id') id: string, @UploadedFile() file: UploadedTaskFile | undefined) {
+    return { success: true, data: await this.tasks.attachBrief(tenantId, id, file, actor), message: 'Brief attached' };
+  }
+
+  @Delete('task-templates/:id/brief')
+  @RequirePermissions('onboarding.interviews.schedule')
+  async removeTaskBrief(@CurrentTenant() tenantId: string, @CurrentUser() actor: AuthenticatedTenantUser, @Param('id') id: string) {
+    return { success: true, data: await this.tasks.removeBrief(tenantId, id, actor), message: 'Brief removed' };
+  }
+
+  @Get('task-templates/:id/brief')
+  @RequirePermissions('onboarding.view')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Cache-Control', 'private, no-store')
+  async taskTemplateBrief(@CurrentTenant() tenantId: string, @Param('id') id: string, @Query('download') download?: string) {
+    return briefResponse(await this.tasks.templateBrief(tenantId, id), download);
+  }
+
+  @Get('tasks/:taskId/brief')
+  @RequirePermissions('onboarding.view')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Cache-Control', 'private, no-store')
+  async candidateTaskBrief(@CurrentTenant() tenantId: string, @Param('taskId') taskId: string, @Query('download') download?: string) {
+    return briefResponse(await this.tasks.taskBrief(tenantId, taskId), download);
   }
 
   @Get('candidates/:id/tasks')

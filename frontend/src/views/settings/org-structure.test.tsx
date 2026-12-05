@@ -106,7 +106,7 @@ describe('Candidate form recruiter list', () => {
 
     setValue(container.querySelector('input[id$="-fullName"]') as HTMLInputElement, 'Demo Person');
     setValue(container.querySelector('input[id$="-email"]') as HTMLInputElement, 'demo@example.test');
-    setValue(container.querySelector('input[id$="-appliedPosition"]') as HTMLInputElement, 'Accountant');
+    await chooseOption(container.querySelector('button[id$="-appliedPosition"]') as HTMLButtonElement, 'Accountant');
     await act(async () => (container.querySelector('form') as HTMLFormElement).requestSubmit());
     await settle();
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/onboarding/candidates'))).toBe(false);

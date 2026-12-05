@@ -16,6 +16,8 @@ export interface PublicTask {
   state: 'OPEN' | 'CLOSED' | 'SUBMITTED';
   submittedAt: string | null;
   maxFileBytes: number;
+  /** A file from the company to read before answering. */
+  brief: { name: string; sizeBytes: number | null } | null;
 }
 
 async function call(path: string, init?: RequestInit): Promise<PublicTask> {
@@ -34,6 +36,7 @@ async function call(path: string, init?: RequestInit): Promise<PublicTask> {
 }
 
 export const publicTaskApi = {
+  briefUrl: (token: string) => `${API_BASE_URL}/public/candidate-tasks/${encodeURIComponent(token)}/brief`,
   view: (token: string) => call(encodeURIComponent(token)),
   submit: (token: string, answer: { text?: string; link?: string; file?: File | null }) => {
     const form = new FormData();

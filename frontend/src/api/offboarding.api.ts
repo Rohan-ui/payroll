@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { fetchFile } from './onboarding.api';
+import { fetchFile, type EmailOutcome } from './onboarding.api';
 
 /** Offboarding: resignations and other exits, their checklist and exit interview, and completing them. */
 
@@ -251,7 +251,38 @@ export interface OffboardingReport {
   options: { departments: { id: string; name: string }[]; locations: { id: string; name: string }[]; managers: { id: string; name: string }[] };
 }
 
+export type ExitFormQuestionKind = 'SHORT_TEXT' | 'LONG_TEXT' | 'RATING' | 'YES_NO' | 'CHOICE';
+export interface ExitFormQuestion { key: string; label: string; kind: ExitFormQuestionKind; isRequired: boolean; options?: string[] }
+export type ExitFormQuestionInput = Omit<ExitFormQuestion, 'key'>;
+export interface ExitFormTemplate { id: string; name: string; intro: string | null; questions: ExitFormQuestion[]; status: 'ACTIVE' | 'ARCHIVED'; updatedAt: string }
+export interface ExitFormTemplateInput { name: string; intro?: string; questions: ExitFormQuestionInput[]; status?: ExitFormTemplate['status'] }
+export type ExitFormAnswer = string | number | boolean;
+/** A form sent on an exit: the questions as they were at sending, and the answers once given. */
+export interface ExitForm {
+  id: string;
+  separationId: string;
+  templateId: string | null;
+  title: string;
+  intro: string | null;
+  questions: ExitFormQuestion[];
+  status: 'SENT' | 'EXPIRED' | 'SUBMITTED' | 'CANCELLED';
+  /** False when the email with the link could not go out. */
+  emailed: boolean;
+  sentBy: string | null;
+  sentAt: string;
+  expiresAt: string;
+  submittedAt: string | null;
+  answers: Record<string, ExitFormAnswer> | null;
+}
+
 export const offboardingApi = {
+  exitFormTemplates: () => data(apiClient.get<Envelope<ExitFormTemplate[]>>('/offboarding/exit-form-templates')),
+  createExitFormTemplate: (input: ExitFormTemplateInput) => data(apiClient.post<Envelope<ExitFormTemplate>>('/offboarding/exit-form-templates', input)),
+  updateExitFormTemplate: (id: string, input: ExitFormTemplateInput) => data(apiClient.put<Envelope<ExitFormTemplate>>(`/offboarding/exit-form-templates/${id}`, input)),
+  exitForms: (separationId: string) => data(apiClient.get<Envelope<ExitForm[]>>(`/offboarding/separations/${separationId}/exit-forms`)),
+  sendExitForm: (separationId: string, templateId: string) =>
+    data(apiClient.post<Envelope<{ form: ExitForm; notifications: EmailOutcome[] }>>(`/offboarding/separations/${separationId}/exit-forms`, { templateId })),
+  cancelExitForm: (formId: string) => data(apiClient.post<Envelope<ExitForm>>(`/offboarding/exit-forms/${formId}/cancel`, {})),
   report: (q: ReportQuery) => data(apiClient.get<Envelope<OffboardingReport>>(`/offboarding/reports${query({ ...q })}`)),
   mine: () => data(apiClient.get<Envelope<MyExit>>('/offboarding/my')),
   resign: (input: { reason: string; lastWorkingDate: string }) => data(apiClient.post<Envelope<MyExit>>('/offboarding/my/resignation', input)),

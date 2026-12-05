@@ -1504,6 +1504,8 @@ model rndtechnosoft_tenant_member_roles {
 model rndtechnosoft_tenant_members {
   interview_task_templates_created rndtechnosoft_interview_task_templates[] @relation("interview_task_template_created_by")
   candidate_tasks_sent             rndtechnosoft_candidate_tasks[]          @relation("candidate_task_sent_by")
+  exit_form_templates_created      rndtechnosoft_exit_interview_form_templates[] @relation("exit_form_template_created_by")
+  exit_forms_sent                  rndtechnosoft_exit_interview_forms[]          @relation("exit_form_sent_by")
   candidate_tasks_reviewed         rndtechnosoft_candidate_tasks[]          @relation("candidate_task_reviewed_by")
   id                                                                                                                                              String                                      @id @db.Uuid
   tenant_id                                                                                                                                       String                                      @db.Uuid
@@ -4827,6 +4829,7 @@ model rndtechnosoft_employee_separations {
   rndtechnosoft_separation_clearance_items rndtechnosoft_separation_clearance_items[]
   rndtechnosoft_candidate_documents        rndtechnosoft_candidate_documents[]
   rndtechnosoft_separation_comments        rndtechnosoft_separation_comments[]
+  rndtechnosoft_exit_interview_forms       rndtechnosoft_exit_interview_forms[]
   rndtechnosoft_employee_assets            rndtechnosoft_employee_assets[]
   rndtechnosoft_onboarding_notifications   rndtechnosoft_onboarding_notifications[]
 
@@ -5402,6 +5405,12 @@ model rndtechnosoft_interview_task_templates {
   allows_link                 Boolean   @default(true)
   allows_text                 Boolean   @default(true)
   template_status             String    @default("ACTIVE") @db.VarChar(16)
+  /// A brief HR attaches (e.g. the assignment PDF); see migration 20261204100000_task_template_brief.
+  brief_storage_key           String?   @db.VarChar(500)
+  brief_file_name             String?   @db.VarChar(200)
+  brief_content_type          String?   @db.VarChar(100)
+  brief_size_bytes            Int?
+  brief_sha256                String?   @db.VarChar(64)
   created_by_tenant_member_id String?   @db.Uuid
   created_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
   updated_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
@@ -5442,6 +5451,12 @@ model rndtechnosoft_candidate_tasks {
   reviewed_by_tenant_member_id String?   @db.Uuid
   reviewed_at                  DateTime? @db.Timestamptz(6)
   cancel_reason                String?   @db.VarChar(500)
+  /// The template's brief at sending.
+  brief_storage_key            String?   @db.VarChar(500)
+  brief_file_name              String?   @db.VarChar(200)
+  brief_content_type           String?   @db.VarChar(100)
+  brief_size_bytes             Int?
+  brief_sha256                 String?   @db.VarChar(64)
   created_at                   DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
   updated_at                   DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
 
@@ -5453,4 +5468,52 @@ model rndtechnosoft_candidate_tasks {
   @@unique([tenant_id, id], map: "uq_candidate_tasks_tenant_id")
   @@index([tenant_id, candidate_id], map: "ix_candidate_tasks_candidate")
   @@index([tenant_id, task_status], map: "ix_candidate_tasks_status")
+}
+
+/// Exit interview question sets kept in settings; see migration 20261204110000_exit_interview_forms.
+model rndtechnosoft_exit_interview_form_templates {
+  id                          String    @id @db.Uuid
+  tenant_id                   String    @db.Uuid
+  template_name               String    @db.VarChar(160)
+  intro_text                  String?   @db.VarChar(2000)
+  /// [{ key, label, kind, isRequired, options? }], checked by the application before saving.
+  questions                   Json
+  template_status             String    @default("ACTIVE") @db.VarChar(16)
+  created_by_tenant_member_id String?   @db.Uuid
+  created_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+  updated_at                  DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+
+  created_by                         rndtechnosoft_tenant_members?        @relation("exit_form_template_created_by", fields: [tenant_id, created_by_tenant_member_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_exit_interview_form_templates_created_by")
+  rndtechnosoft_exit_interview_forms rndtechnosoft_exit_interview_forms[]
+
+  @@unique([tenant_id, id], map: "uq_exit_interview_form_templates_tenant_id")
+  @@index([tenant_id, template_status], map: "ix_exit_interview_form_templates_status")
+}
+
+/// An exit interview form sent to a leaving employee: the questions as they were at sending, and their answers.
+model rndtechnosoft_exit_interview_forms {
+  id                       String    @id @db.Uuid
+  tenant_id                String    @db.Uuid
+  separation_id            String    @db.Uuid
+  template_id              String?   @db.Uuid
+  form_title               String    @db.VarChar(160)
+  intro_text               String?   @db.VarChar(2000)
+  questions                Json
+  form_status              String    @default("SENT") @db.VarChar(16)
+  token_hash               String?   @unique(map: "uq_exit_interview_forms_token") @db.Char(64)
+  link_expires_at          DateTime  @db.Timestamptz(6)
+  emailed_at               DateTime? @db.Timestamptz(6)
+  sent_by_tenant_member_id String?   @db.Uuid
+  submitted_at             DateTime? @db.Timestamptz(6)
+  answers                  Json?
+  cancelled_at             DateTime? @db.Timestamptz(6)
+  created_at               DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+  updated_at               DateTime  @default(dbgenerated("CURRENT_TIMESTAMP(6)")) @db.Timestamptz(6)
+
+  rndtechnosoft_employee_separations          rndtechnosoft_employee_separations          @relation(fields: [tenant_id, separation_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_exit_interview_forms_separation")
+  rndtechnosoft_exit_interview_form_templates rndtechnosoft_exit_interview_form_templates? @relation(fields: [tenant_id, template_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_exit_interview_forms_template")
+  sent_by                                     rndtechnosoft_tenant_members?               @relation("exit_form_sent_by", fields: [tenant_id, sent_by_tenant_member_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "fk_exit_interview_forms_sent_by")
+
+  @@unique([tenant_id, id], map: "uq_exit_interview_forms_tenant_id")
+  @@index([tenant_id, separation_id], map: "ix_exit_interview_forms_separation")
 }
