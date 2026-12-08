@@ -440,6 +440,11 @@ function textNodes(text: string, marks: DocMark[] | undefined): DocNode[] {
  */
 export function fillDocument(doc: DocNode, values: Record<string, string>): DocNode {
   const fill = (n: DocNode): DocNode[] => {
+    if (n.type === 'paragraph' || n.type === 'heading') {
+      const trimmed = withoutEmptySentences(n, values);
+      if (trimmed === null) return [];
+      n = trimmed;
+    }
     if (n.type === 'placeholder') return textNodes(values[String(n.attrs?.key)] ?? '', n.marks);
     if (n.type === 'text') return textNodes((n.text ?? '').replace(TOKEN, (_m, key: string) => values[key] ?? ''), n.marks);
     if (!n.content) return [n];
@@ -448,6 +453,29 @@ export function fillDocument(doc: DocNode, values: Record<string, string>): DocN
     return [content.length ? { ...rest, content } : rest];
   };
   return fill(doc)[0];
+}
+
+/** Details a person may simply not have: with no value, the sentence that mentions one is left out instead of printing a gap. */
+const OMIT_SENTENCE_WHEN_EMPTY = new Set(['reporting_manager']);
+
+/**
+ * The block without the sentences that name an empty optional detail; null when nothing is left.
+ * Only plain blocks (text and placeholders sharing one formatting) are rewritten; any other block is returned unchanged.
+ */
+function withoutEmptySentences(block: DocNode, values: Record<string, string>): DocNode | null {
+  const parts = block.content ?? [];
+  const isEmpty = (key: string) => OMIT_SENTENCE_WHEN_EMPTY.has(key) && !(values[key] ?? '').trim();
+  const text = parts.map((c) => (c.type === 'placeholder' ? `{{${String(c.attrs?.key)}}}` : c.type === 'text' ? c.text ?? '' : '')).join('');
+  if (![...text.matchAll(TOKEN)].some((m) => isEmpty(m[1]))) return block;
+  const marks = JSON.stringify(parts[0]?.marks ?? null);
+  if (!parts.every((c) => (c.type === 'text' || c.type === 'placeholder') && JSON.stringify(c.marks ?? null) === marks)) return block;
+  const kept = text
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => ![...sentence.matchAll(TOKEN)].some((m) => isEmpty(m[1])))
+    .join(' ');
+  // What is left without any words (such as a list number "5.") is dropped with the sentence.
+  if (!/[A-Za-z0-9]{2,}|\{\{/.test(kept)) return null;
+  return { ...block, content: withPlaceholders(kept, parts[0]?.marks) };
 }
 
 /** Text with {{placeholders}} as text and placeholder nodes, with the given marks. */

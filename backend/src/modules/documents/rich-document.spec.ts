@@ -76,6 +76,22 @@ describe('formatted letter documents', () => {
     expect(d.content![0].content![1].type).toBe('placeholder');
   });
 
+  it('leave out the sentence naming a reporting manager when the person has none', () => {
+    const manager = { type: 'placeholder', attrs: { key: 'reporting_manager' } } as DocNode;
+    const d = parse(doc(
+      para([text('Your official date of joining is {{joining_date}}. You will report to '), manager, text(' at {{work_location}}.')]),
+      para([text('5. Reporting: The Employee shall report to {{reporting_manager}} at {{work_location}}.')]),
+      para([text('Reporting manager: '), manager]),
+    ));
+    const filled = fillDocument(d, { joining_date: '1 Jan 2027', work_location: 'Pune', reporting_manager: '' });
+    expect(documentText(filled).body).toBe('Your official date of joining is 1 Jan 2027.');
+    // With a manager, every sentence stays.
+    const withManager = documentText(fillDocument(d, { joining_date: '1 Jan 2027', work_location: 'Pune', reporting_manager: 'Ravi Shah' })).body;
+    expect(withManager).toContain('You will report to Ravi Shah at Pune.');
+    expect(withManager).toContain('5. Reporting: The Employee shall report to Ravi Shah at Pune.');
+    expect(withManager).toContain('Reporting manager: Ravi Shah');
+  });
+
   it('start offer letters from the standard wording, every part of it a placeholder or editable text', () => {
     const d = parse(defaultDocument('OFFER_LETTER'));
     const body = documentText(d).body;

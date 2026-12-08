@@ -88,7 +88,8 @@ export class ExitDocumentsService {
       : await this.letter(tenantId, input.documentType, input.templateId);
     // A detail the records lack stays visible as {{key}}, so the draft shows it and it can't be issued.
     const fill = { ...values };
-    for (const key of missingKeys(built.document)) if (!fill[key]) fill[key] = `{{${key}}}`;
+    // Not everyone has a reporting manager: that sentence is left out of the letter instead of blocking it.
+    for (const key of missingKeys(built.document)) if (!fill[key] && key !== 'reporting_manager') fill[key] = `{{${key}}}`;
     const document = fillDocument(built.document, fill);
     const { body } = documentText(document);
     const title = `${values.employee_name} - ${LABELS[input.documentType]}`;
